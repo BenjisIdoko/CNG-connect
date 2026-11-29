@@ -1221,13 +1221,13 @@ export const App: React.FC = () => {
               onOpenOnboarding={() => setAuthMode('onboarding')}
               onOpenSignUp={() => setAuthMode('signup')}
               onSignOut={handleSignOut}
-              onUpdateState={(newState) => {
-                if (!requireAuth()) return;
-                updateProfile({ state: newState });
+              onUpdateState={async (newState) => {
+                if (!requireAuth()) return 'needs_sign_in';
+                return (await updateProfile({ state: newState })).ok ? 'saved' : 'failed';
               }}
-              onUpdateProfile={(updatedUser) => {
-                if (!requireAuth()) return;
-                updateProfile(updatedUser);
+              onUpdateProfile={async (updatedUser) => {
+                if (!requireAuth()) return 'needs_sign_in';
+                return (await updateProfile(updatedUser)).ok ? 'saved' : 'failed';
               }}
               onUploadAvatar={isAuthenticated ? uploadAvatar : undefined}
               onOpenRoiCalculator={() => setIsRoiModalOpen(true)}

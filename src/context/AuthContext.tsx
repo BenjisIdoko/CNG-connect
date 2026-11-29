@@ -1,10 +1,13 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { getSupabase, isSupabaseConfigured } from '../services/supabaseClient';
 import { UserProfile } from '../types';
 import { INITIAL_USER } from '../data/mockData';
 import { resizeToSquareJpeg } from '../utils/resizeImage';
+import { applyProfileUpdate, restoreFields } from '../utils/profileUpdate';
 import { track, setAnalyticsUser } from '../services/analytics';
+
+export type UpdateProfileResult = { ok: true } | { ok: false; error: string };
 
 interface AuthResult {
   success: boolean;
@@ -34,7 +37,8 @@ interface AuthContextType {
   /** True once a password-recovery link has been opened — the app must show the "set a new password" screen before anything else, session or not. */
   isPasswordRecovery: boolean;
   updatePassword: (newPassword: string) => Promise<AuthResult>;
-  updateProfile: (updater: Partial<UserProfile> | ((prev: UserProfile) => UserProfile)) => Promise<void>;
+  /** Changes the profile on screen at once and saves only what changed; says whether the save worked, and puts the old values back if it did not. */
+  updateProfile: (updater: Partial<UserProfile> | ((prev: UserProfile) => UserProfile)) => Promise<UpdateProfileResult>;
   /** Resize + upload an image to the `avatars` bucket and save its URL on the profile. */
   uploadAvatar: (file: File) => Promise<{ url?: string; error?: string }>;
   signOut: () => Promise<void>;
@@ -235,31 +239,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true };
   }, []);
 
+  // The latest profile, kept in step with every change so two saves in a row each start from the last one.
+  const profileRef = useRef<UserProfile>(driverProfile);
+  useEffect(() => {
+    profileRef.current = driverProfile;
+  }, [driverProfile]);
+
   const updateProfile = useCallback(
-    async (updater: Partial<UserProfile> | ((prev: UserProfile) => UserProfile)) => {
-      if (!session) return;
+    async (updater: Partial<UserProfile> | ((prev: UserProfile) => UserProfile)): Promise<UpdateProfileResult> => {
+      if (!session) return { ok: false, error: 'You need to be signed in.' };
       const supabase = await getSupabase();
-      if (!supabase) return;
+      if (!supabase) return { ok: false, error: 'No connection to the server.' };
 
-      let computed: UserProfile | null = null;
-      setDriverProfile((prev) => {
-        const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
-        computed = next;
-        return next;
-      });
-      if (!computed) return;
-      const nextProfile: UserProfile = computed;
+      const before = profileRef.current;
+      const { next, changes } = applyProfileUpdate(before, updater);
+      if (Object.keys(changes).length === 0) return { ok: true };
 
-      if (nextProfile.name) setIsNewDriver(false);
-      // upsert, not update: a session created before handle_new_auth_user
-      // existed (or any other reason the trigger's row is missing) would
-      // otherwise silently no-op here — an UPDATE matches zero rows and
-      // reports no error, so the profile would look saved locally but never
-      // actually persist.
-      const { error } = await supabase
-        .from('profiles')
-        .upsert({ id: session.user.id, ...toProfileRow(nextProfile) });
-      if (error) console.error('Failed to persist profile update:', error.message);
+      profileRef.current = next;
+      setDriverProfile(next);
+      if (next.name) setIsNewDriver(false);
+      // Only the changed fields are sent, so a stale or not-yet-loaded name, phone or counter is never written
+      // back over the server's. upsert, not update: a session created before handle_new_auth_user existed (or
+      // any other reason the trigger's row is missing) would otherwise silently no-op here: an UPDATE
+      // matches zero rows and reports no error, so the profile would look saved locally but never persist.
+      const { error } = await supabase.from('profiles').upsert({ id: session.user.id, ...toProfileRow(changes) });
+      if (error) {
+        console.error('Failed to persist profile update:', error.message);
+        profileRef.current = restoreFields(profileRef.current, before, changes);
+        setDriverProfile(profileRef.current);
+        return { ok: false, error: error.message };
+      }
+      return { ok: true };
     },
     [session]
   );

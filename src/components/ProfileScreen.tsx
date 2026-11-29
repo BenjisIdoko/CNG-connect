@@ -5,6 +5,8 @@ import { AlertsCard } from './AlertsCard';
 import { describeAlertsCard, type AlertsCardAction } from '../utils/alertsCard';
 import { detectAlertsDevice, readNotificationPermission } from '../utils/alertsDevice';
 import { isPushKeyConfigured } from '../services/pushService';
+import { homeStateOptions } from '../utils/homeStates';
+import type { SaveOutcome } from '../utils/profileUpdate';
 import { BUILD_ID, checkForAppUpdate } from '../utils/appUpdate';
 import React, { useState } from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
@@ -25,8 +27,8 @@ interface ProfileScreenProps {
   onOpenSignUp?: () => void;
   onSignOut?: () => void;
   onTriggerProximityAlert?: () => void;
-  onUpdateState?: (newState: string) => void;
-  onUpdateProfile?: (updatedUser: Partial<UserProfile>) => void;
+  onUpdateState?: (newState: string) => Promise<SaveOutcome>;
+  onUpdateProfile?: (updatedUser: Partial<UserProfile>) => Promise<SaveOutcome>;
   onUploadAvatar?: (file: File) => Promise<{ url?: string; error?: string }>;
   onOpenRoiCalculator?: () => void;
   isSignedIn?: boolean;
@@ -128,7 +130,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     showToast(res.error ? `Photo upload failed: ${res.error}` : 'Profile photo updated!');
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     // A phone number is compulsory; a changed number must be a valid Nigerian one.
     let phone = user.phone;
@@ -152,13 +154,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       state: editState,
     };
 
-    if (onUpdateProfile) {
-      onUpdateProfile(updatedData);
+    // One save for everything, including the state; the form stays open if it does not go through.
+    const outcome = onUpdateProfile ? await onUpdateProfile(updatedData) : 'saved';
+    if (outcome === 'needs_sign_in') return;
+    if (outcome === 'failed') {
+      showToast("Couldn't save your profile. Check your connection and try again.");
+      return;
     }
-    if (onUpdateState && editState !== user.state) {
-      onUpdateState(editState);
-    }
-
     setIsEditModalOpen(false);
     showToast('Profile updated');
   };
@@ -409,16 +411,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             hint="Alerts follow this state"
             right={
               <select id="profile-home-state" aria-label="Home state"
-                value={user.state || 'Abuja FCT'}
-                onChange={(e) => {
+                value={user.state ?? ''}
+                onChange={async (e) => {
                   const newState = e.target.value;
-                  if (onUpdateState) onUpdateState(newState);
-                  if (onUpdateProfile) onUpdateProfile({ state: newState });
-                  showToast(`Home state updated to ${newState}`);
+                  if (!newState) return;
+                  const outcome = onUpdateState ? await onUpdateState(newState) : 'saved';
+                  if (outcome === 'saved') showToast(`Home state updated to ${newState}`);
+                  else if (outcome === 'failed') showToast("Couldn't save your home state. Check your connection and try again.");
                 }}
                 className="min-h-11 bg-transparent text-outline font-semibold text-caption rounded-md focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
               >
-                {['Abuja FCT', 'Lagos', 'Ogun', 'Rivers', 'Kano', 'Edo', 'Delta', 'Oyo', 'Kaduna'].map((st) => (
+                {/* No state saved yet: say so, instead of showing Abuja FCT, which could then not be picked. */}
+                {!user.state && (
+                  <option value="" disabled>
+                    Choose state
+                  </option>
+                )}
+                {homeStateOptions(user.state).map((st) => (
                   <option key={st} value={st}>
                     {st}
                   </option>
@@ -552,15 +561,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               onChange={(e) => setEditState(e.target.value)}
               className="w-full bg-surface border border-surface-container-highest rounded-xl px-3 py-2 text-body font-semibold text-slate-900 outline-none focus:border-primary"
             >
-              <option value="Abuja FCT">Abuja FCT</option>
-              <option value="Lagos">Lagos</option>
-              <option value="Ogun">Ogun</option>
-              <option value="Rivers">Rivers</option>
-              <option value="Kano">Kano</option>
-              <option value="Edo">Edo</option>
-              <option value="Delta">Delta</option>
-              <option value="Oyo">Oyo</option>
-              <option value="Kaduna">Kaduna</option>
+              {homeStateOptions(editState).map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
             </select>
           </div>
 
