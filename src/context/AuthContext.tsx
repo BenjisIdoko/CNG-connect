@@ -5,6 +5,7 @@ import { UserProfile } from '../types';
 import { INITIAL_USER } from '../data/mockData';
 import { resizeToSquareJpeg } from '../utils/resizeImage';
 import { applyProfileUpdate, restoreFields } from '../utils/profileUpdate';
+import { friendlyAuthError } from '../utils/authErrors';
 import { track, setAnalyticsUser } from '../services/analytics';
 
 export type UpdateProfileResult = { ok: true } | { ok: false; error: string };
@@ -190,7 +191,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const supabase = await getSupabase();
     if (!supabase) return { success: false, error: 'Backend not configured.' };
     const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: friendlyAuthError(error) };
     track('login_code_requested');
     return { success: true };
   }, []);
@@ -200,7 +201,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!supabase) return { success: false, error: 'Backend not configured.' };
     const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: 'email' });
     if (error || !data.session) {
-      return { success: false, error: error?.message || 'Invalid or expired code.' };
+      return { success: false, error: friendlyAuthError(error, 'Invalid or expired code.') };
     }
     setSession(data.session);
     const isNewDriver = await loadProfile(data.session.user.id, data.session.user.email || '');
@@ -222,7 +223,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!supabase) return { success: false, error: 'Backend not configured.' };
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error || !data.session) {
-      return { success: false, error: error?.message || 'Invalid email or password.' };
+      return { success: false, error: friendlyAuthError(error, 'Invalid email or password.') };
     }
     setSession(data.session);
     await loadProfile(data.session.user.id, data.session.user.email || '');
@@ -234,7 +235,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const supabase = await getSupabase();
     if (!supabase) return { success: false, error: 'Backend not configured.' };
     const { error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: friendlyAuthError(error) };
     setIsPasswordRecovery(false);
     return { success: true };
   }, []);
