@@ -10,6 +10,8 @@ import { formatRelativeTime, isIsoTimestamp, minutesSince } from '../utils/timeU
 import { getFreshness, currentStatus, describeStatus, newestVisibleReport, STATUS_SHORT_LABEL, formatAgeShort } from '../utils/stationFreshness';
 import { latestReportedPrice } from '../utils/stationPrice';
 import { useNow } from '../hooks/useNow';
+import { useStationPhotos } from '../hooks/useStationPhotos';
+import { resolveReportPhoto, resolveStationMedia } from '../utils/stationPhotos';
 import { StationSaysLine } from './common/StationSaysLine';
 import { CommunityGasPostCard } from './CommunityGasPostCard';
 import { openWhatsAppShare } from '../utils/shareMessageBuilder';
@@ -55,6 +57,8 @@ export const StationDetailScreen: React.FC<StationDetailScreenProps> = ({
   onCommunityPosted,
 }) => {
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  // The station list carries no pictures (they are most of the data); this station's load when its page opens.
+  const fetchedPhotos = useStationPhotos(station.id, `${station.reports?.length ?? 0}:${station.stationMedia?.length ?? 0}`);
   const now = useNow();
   const [reports, setReports] = useState(station.reports || []);
   const [comments, setComments] = useState<CommentItem[]>(
@@ -163,7 +167,7 @@ export const StationDetailScreen: React.FC<StationDetailScreenProps> = ({
   // mobile 4b is explicit that these must never look the same ("isn't a status claim").
   // Most recent live photo first, then listing photos.
   const photoItems: { key: string; url: string; isLive: boolean; timestamp?: string }[] = [
-    ...(station.stationMedia || [])
+    ...resolveStationMedia(station.stationMedia, fetchedPhotos.media)
       .filter((m) => m.isVerified && m.mediaUrl)
       .map((m) => ({ key: m.id, url: m.mediaUrl, isLive: true, timestamp: m.photoTimestamp })),
     ...images.map((url, idx) => ({ key: `listing-${idx}`, url, isLive: false, timestamp: undefined })),
@@ -581,12 +585,12 @@ export const StationDetailScreen: React.FC<StationDetailScreenProps> = ({
                         {report.comment && (
                           <p className="text-caption text-on-surface-variant mt-1 leading-relaxed">&ldquo;{report.comment}&rdquo;</p>
                         )}
-                        {report.photo && (
+                        {resolveReportPhoto(report, fetchedPhotos.reports) && (
                           <div
-                            onClick={() => setSelectedPhoto(report.photo!)}
+                            onClick={() => setSelectedPhoto(resolveReportPhoto(report, fetchedPhotos.reports)!)}
                             className="w-32 h-24 rounded-xl overflow-hidden mt-2 cursor-pointer"
                           >
-                            <img src={report.photo} alt="Report snapshot" className="w-full h-full object-cover" />
+                            <img src={resolveReportPhoto(report, fetchedPhotos.reports)} alt="Report snapshot" className="w-full h-full object-cover" />
                           </div>
                         )}
                         <div className="mt-2 flex items-center justify-between">

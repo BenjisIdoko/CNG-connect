@@ -78,6 +78,7 @@ import {
 } from './services/pushService';
 import { PushAlertPrompt } from './components/PushAlertPrompt';
 import { takeDueFollowUp } from './utils/followUp';
+import { carryPhotos } from './utils/stationPhotos';
 import { isAtStation, stationsToPing, ARRIVAL_PROMPT_METERS, PRESENCE_TTL_MINUTES, type PingPosition } from './utils/geofencePresence';
 import { reportProofProblem } from './utils/reportProof';
 import { useBackLayer } from './utils/backLayer';
@@ -440,8 +441,10 @@ export const App: React.FC = () => {
   refreshLiveRef.current = () => {
     if (!navigator.onLine) return Promise.resolve();
     lastLiveRefreshRef.current = Date.now();
-    const stationsP = apiService.fetchStations().then((data) => {
-      if (data.length === 0) return;
+    const stationsP = apiService.fetchStations().then((fresh) => {
+      if (fresh.length === 0) return;
+      // The list carries no pictures; keep the ones this phone already has (a report just made here).
+      const data = carryPhotos(activeDetailStation ? [...stations, activeDetailStation] : stations, fresh);
       updateStationsWithAlerts(data);
       const byId = new Map(data.map((st) => [st.id, st]));
       setSelectedStation((prev) => byId.get(prev.id) ?? prev);

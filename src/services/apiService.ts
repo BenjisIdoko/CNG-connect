@@ -6,6 +6,14 @@ import { formatRelativeTime } from '../utils/timeUtils';
 import { normalizeStatus } from '../utils/stationFreshness';
 import { carCountsToMap } from '../utils/carCounts';
 import { buildLeaderboard, LeaderboardDriver, LeaderboardProfileRow } from '../utils/reputationEngine';
+import {
+  MEDIA_LIST_COLUMNS,
+  REPORT_LIST_COLUMNS,
+  mediaListQuery,
+  reportListQuery,
+  stationPhotoQueries,
+  type StationPhotos,
+} from '../utils/stationPhotos';
 
 // Helper: Calculate verification level and weight according to schema rules
 export function calculateVerificationMetadata(report: DriverReport): {
@@ -174,8 +182,9 @@ async function loadStationTables(): Promise<{
 } | null> {
   const [stationsData, reportsData, mediaData, commentsData] = await Promise.all([
     restSelect('stations', 'select=*&order=name.asc'),
-    restSelect('station_reports', 'select=*&order=created_at.desc'),
-    restSelect('station_media', 'select=*'),
+    // No photo columns: see stationPhotos.ts. A station's pictures load when its page opens.
+    restSelect('station_reports', reportListQuery),
+    restSelect('station_media', mediaListQuery),
     restSelect('station_comments', 'select=*&order=created_at.desc'),
   ]);
   if (stationsData && reportsData && mediaData && commentsData) {
@@ -192,8 +201,8 @@ async function loadStationTables(): Promise<{
     console.warn('Supabase fetch stations error, using local fallback:', stationsError);
     return null;
   }
-  const { data: reports } = await supabase.from('station_reports').select('*').order('created_at', { ascending: false });
-  const { data: media } = await supabase.from('station_media').select('*');
+  const { data: reports } = await supabase.from('station_reports').select(REPORT_LIST_COLUMNS.join(',')).order('created_at', { ascending: false });
+  const { data: media } = await supabase.from('station_media').select(MEDIA_LIST_COLUMNS.join(','));
   const { data: comments } = await supabase.from('station_comments').select('*').order('created_at', { ascending: false });
   return { stationsData: stations, reportsData: reports || [], mediaData: media || [], commentsData: comments || [] };
 }
@@ -203,7 +212,38 @@ async function loadStationTables(): Promise<{
 const CAR_COUNTS_MAX_KEEP_MS = 10 * 60 * 1000;
 let lastGoodCarCounts: { counts: Record<string, number>; at: number } | null = null;
 
+// Pictures fetched for a station page, kept for a few minutes so reopening the page costs nothing.
+const PHOTO_CACHE_MS = 5 * 60 * 1000;
+const photoCache = new Map<string, { at: number; photos: StationPhotos }>();
+const photoInFlight = new Map<string, Promise<StationPhotos>>();
+
 export const apiService = {
+  /**
+   * The pictures for one station's reports and media. The station list leaves them out (they are most of
+   * the data), so the station page asks for them here. Returns no pictures, never an error, if it cannot.
+   */
+  fetchStationPhotos(stationId: string): Promise<StationPhotos> {
+    const hit = photoCache.get(stationId);
+    if (hit && Date.now() - hit.at < PHOTO_CACHE_MS) return Promise.resolve(hit.photos);
+    const pending = photoInFlight.get(stationId);
+    if (pending) return pending;
+
+    const queries = stationPhotoQueries(stationId);
+    const request = Promise.all([restSelect<any>('station_reports', queries.reports), restSelect<any>('station_media', queries.media)])
+      .then(([reports, media]) => {
+        const photos: StationPhotos = {
+          reports: Object.fromEntries((reports ?? []).filter((r) => r.photo).map((r) => [r.id, r.photo as string])),
+          media: Object.fromEntries((media ?? []).filter((m) => m.media_url).map((m) => [m.id, m.media_url as string])),
+        };
+        // Only a complete answer is kept; a refused read is tried again next time.
+        if (reports && media) photoCache.set(stationId, { at: Date.now(), photos });
+        return photos;
+      })
+      .finally(() => photoInFlight.delete(stationId));
+    photoInFlight.set(stationId, request);
+    return request;
+  },
+
   /**
    * Fetch all stations with driver reports, station media, and group information.
    */
@@ -247,7 +287,7 @@ export const apiService = {
               id: m.id,
               stationId: m.station_id,
               reportId: m.report_id,
-              mediaUrl: m.media_url,
+              mediaUrl: m.media_url ?? '',
               isVerified: m.is_verified,
               geoLat: m.geo_lat,
               geoLng: m.geo_lng,
@@ -382,6 +422,9 @@ export const apiService = {
 
     saveLocalStations(updatedLocalStations);
 
+    // This station has a new report, and maybe a new picture: drop the pictures kept for its page.
+    photoCache.delete(stationId);
+
     // 2. Sync to Supabase if configured (log errors clearly; never fail silently)
     const supabase = isSupabaseConfigured ? await getSupabase() : null;
     if (supabase) {
@@ -450,6 +493,8 @@ export const apiService = {
           if (mediaError) {
             console.error('Supabase station_media insert failed:', mediaError.message, mediaError);
           }
+          // The rows are in now: a page that read this station's pictures a moment ago did not see this one.
+          photoCache.delete(stationId);
         }
 
         // C. Update station status via SECURITY DEFINER RPC report_station_status
