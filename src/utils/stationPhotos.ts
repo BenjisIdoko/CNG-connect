@@ -48,7 +48,8 @@ export function stationPhotoQueries(stationId: string): { reports: string; media
   const id = encodeURIComponent(stationId);
   return {
     reports: `select=id,photo&station_id=eq.${id}&photo=not.is.null`,
-    media: `select=id,media_url&station_id=eq.${id}&media_url=not.is.null`,
+    // A report's photo is stored a second time as its media item; only media with no report is fetched.
+    media: `select=id,media_url&station_id=eq.${id}&report_id=is.null&media_url=not.is.null`,
   };
 }
 
@@ -57,9 +58,15 @@ export function resolveReportPhoto(report: { id: string; photo?: string }, fetch
   return report.photo || fetched[report.id] || undefined;
 }
 
-/** The station's media with each fetched picture filled in; items not fetched keep an empty `mediaUrl`. */
-export function resolveStationMedia(media: StationMedia[] | undefined, fetched: Record<string, string>): StationMedia[] {
-  return (media ?? []).map((m) => ({ ...m, mediaUrl: m.mediaUrl || fetched[m.id] || '' }));
+/**
+ * The station's media with each picture filled in: from the item's own fetch, or from the report it was made
+ * from. Items with neither keep an empty `mediaUrl` and are not shown.
+ */
+export function resolveStationMedia(media: StationMedia[] | undefined, fetched: StationPhotos): StationMedia[] {
+  return (media ?? []).map((m) => ({
+    ...m,
+    mediaUrl: m.mediaUrl || fetched.media[m.id] || (m.reportId ? fetched.reports[m.reportId] : '') || '',
+  }));
 }
 
 /** Pictures fetched for one station page, keyed by report id and by media id. */

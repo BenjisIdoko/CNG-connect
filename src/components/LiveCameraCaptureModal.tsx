@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Modal } from './common/Modal';
+import { encodePhoto } from '../utils/photoBudget';
 
 interface LiveCameraCaptureModalProps {
   onCapture: (imageDataUrl: string) => void;
@@ -116,7 +117,8 @@ export const LiveCameraCaptureModal: React.FC<LiveCameraCaptureModalProps> = ({
       ctx.font = '11px sans-serif';
       ctx.fillText(`${dateStr} ${timestamp} • Live Verified`, 25, canvas.height - 20);
 
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+      // Kept to about 150 KB: the photo is stored in the database and downloaded again by anyone who opens it.
+      const dataUrl = encodePhoto(canvas, canvas.width, canvas.height);
 
       captureTimerRef.current = setTimeout(() => {
         setIsCapturing(false);

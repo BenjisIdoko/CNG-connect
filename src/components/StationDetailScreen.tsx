@@ -167,7 +167,7 @@ export const StationDetailScreen: React.FC<StationDetailScreenProps> = ({
   // mobile 4b is explicit that these must never look the same ("isn't a status claim").
   // Most recent live photo first, then listing photos.
   const photoItems: { key: string; url: string; isLive: boolean; timestamp?: string }[] = [
-    ...resolveStationMedia(station.stationMedia, fetchedPhotos.media)
+    ...resolveStationMedia(station.stationMedia, fetchedPhotos)
       .filter((m) => m.isVerified && m.mediaUrl)
       .map((m) => ({ key: m.id, url: m.mediaUrl, isLive: true, timestamp: m.photoTimestamp })),
     ...images.map((url, idx) => ({ key: `listing-${idx}`, url, isLive: false, timestamp: undefined })),

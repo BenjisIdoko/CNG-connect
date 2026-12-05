@@ -2,6 +2,8 @@ import React, { useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useSupabaseClient } from '../hooks/useSupabaseClient';
 import { ModalFrame } from './admin/ModalFrame';
+import { compressImageToDataUrl } from '../utils/compressImage';
+import { dataUrlToBlob } from '../utils/photoBudget';
 
 export interface FullStationRow {
   id: string;
@@ -104,11 +106,14 @@ export const FullStationEditorModal: React.FC<Props> = ({ station, onClose, onSa
     }
     setUploading(true);
     setErr(null);
-    const ext = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+    // Shrunk first: every visitor downloads station photos, and an unshrunk 2.3 MB one was costing real data.
+    const body: Blob = dataUrlToBlob(await compressImageToDataUrl(file)) ?? file;
+    const ext = body.type === 'image/jpeg' ? 'jpg' : file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
     const path = `${station.id}/${Date.now()}.${ext}`;
+    // A new photo always gets a new name, so phones can keep it for a year instead of fetching it again.
     const { error: upErr } = await supabase.storage
       .from('station-photos')
-      .upload(path, file, { contentType: file.type, upsert: false });
+      .upload(path, body, { contentType: body.type || file.type, cacheControl: '31536000', upsert: false });
     setUploading(false);
     if (upErr) {
       setErr(

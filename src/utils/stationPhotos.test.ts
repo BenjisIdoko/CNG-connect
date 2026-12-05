@@ -44,7 +44,8 @@ describe('stationPhotoQueries (what one station page fetches when it opens)', ()
   it('asks only for this station, and only for rows that have a picture', () => {
     const q = stationPhotoQueries('pci-station-81');
     expect(q.reports).toBe('select=id,photo&station_id=eq.pci-station-81&photo=not.is.null');
-    expect(q.media).toBe('select=id,media_url&station_id=eq.pci-station-81&media_url=not.is.null');
+    // A report's photo is also stored as its media item: those are taken from the report, never downloaded twice.
+    expect(q.media).toBe('select=id,media_url&station_id=eq.pci-station-81&report_id=is.null&media_url=not.is.null');
   });
 
   it('encodes a station id that has odd characters', () => {
@@ -65,16 +66,25 @@ describe('resolveReportPhoto', () => {
 describe('resolveStationMedia', () => {
   const item = (id: string, mediaUrl = ''): StationMedia => ({ id, stationId: 's', mediaUrl, isVerified: true } as StationMedia);
   it('fills in the picture for each item that was fetched, and leaves the rest empty', () => {
-    const result = resolveStationMedia([item('m1'), item('m2'), item('m3', 'data:local')], { m1: 'data:one' });
+    const result = resolveStationMedia([item('m1'), item('m2'), item('m3', 'data:local')], { media: { m1: 'data:one' }, reports: {} });
     expect(result.map((m) => m.mediaUrl)).toEqual(['data:one', '', 'data:local']);
   });
   it('does not change the items it was given', () => {
     const original = item('m1');
-    resolveStationMedia([original], { m1: 'data:one' });
+    resolveStationMedia([original], { media: { m1: 'data:one' }, reports: {} });
     expect(original.mediaUrl).toBe('');
   });
+  it("uses the report's own photo for the media item made from that report", () => {
+    const fromReport = { ...item('m1'), reportId: 'r1' };
+    const result = resolveStationMedia([fromReport], { media: {}, reports: { r1: 'data:report' } });
+    expect(result[0].mediaUrl).toBe('data:report');
+  });
+  it('shows nothing for a media item whose report photo is not available (a hidden report)', () => {
+    const fromReport = { ...item('m1'), reportId: 'r-hidden' };
+    expect(resolveStationMedia([fromReport], { media: {}, reports: {} })[0].mediaUrl).toBe('');
+  });
   it('handles a station with no media', () => {
-    expect(resolveStationMedia(undefined, {})).toEqual([]);
+    expect(resolveStationMedia(undefined, { media: {}, reports: {} })).toEqual([]);
   });
 });
 
