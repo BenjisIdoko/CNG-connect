@@ -65,8 +65,13 @@ describe('withDistancesFrom', () => {
     expect(unpinned).toBe(loaded[1]);
   });
 
-  it('leaves the list alone when there is no position', () => {
-    expect(withDistancesFrom(loaded, null)).toBe(loaded);
+  it('shows no distance at all when the position is unknown or blocked', () => {
+    for (const station of withDistancesFrom(loaded, null)) {
+      expect(station.distance).toBe('');
+      expect(station.driveTime).toBe('');
+    }
+    // The list itself is not changed.
+    expect(loaded[0].distance).toBe('9.9 km');
   });
 });
 

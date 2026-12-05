@@ -72,7 +72,7 @@ export const LiveNavigationModal: React.FC<LiveNavigationModalProps> = ({
               Distance
             </span>
             <span className="text-[1.25rem] font-bold text-on-surface">
-              {station.distance}
+              {station.distance || '—'}
             </span>
           </div>
 
@@ -81,7 +81,7 @@ export const LiveNavigationModal: React.FC<LiveNavigationModalProps> = ({
               Drive time
             </span>
             <span className="text-[1.25rem] font-bold text-primary">
-              {station.driveTime}
+              {station.driveTime || '—'}
             </span>
           </div>
         </div>

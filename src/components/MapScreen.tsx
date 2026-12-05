@@ -387,6 +387,8 @@ export const MapScreen: React.FC<MapScreenProps> = ({
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || initialFitRef.current || touchedRef.current) return;
+    // The position went away (location blocked): stop looking at that spot.
+    if (!userGps && (fitSourceRef.current === 'saved' || fitSourceRef.current === 'live')) fitSourceRef.current = 'none';
     if (userGps) {
       // A saved position may be from another city, so the first live fix frames the map again.
       const source = areaPosition ? 'live' : 'saved';

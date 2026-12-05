@@ -139,6 +139,9 @@ export const CommunityScreen: React.FC<CommunityScreenProps> = ({
 
   const scopedStationGroups = searchQuery.trim() ? stations : areaStations(stations, areaPosition, homeState);
 
+  // Distances exist only when we know where the driver is.
+  const canSortByNearest = stations.some((st) => st.distance);
+
   const filteredStations = scopedStationGroups
     .filter((st) => {
       const q = searchQuery.toLowerCase();
@@ -287,7 +290,7 @@ export const CommunityScreen: React.FC<CommunityScreenProps> = ({
             )}
           </div>
 
-          {activeMainTab === 'station_groups' && (
+          {activeMainTab === 'station_groups' && canSortByNearest && (
             <button
               onClick={() => setSortByNearest((v) => !v)}
               aria-pressed={sortByNearest}

@@ -38,3 +38,27 @@ describe('CommunityScreen station groups', () => {
     expect(html).not.toContain('Ikeja Gas Point');
   });
 });
+
+describe('CommunityScreen "Nearest" sort', () => {
+  const nearest = (distance: string) =>
+    /aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Nearest/.test(
+      renderToStaticMarkup(
+        <CommunityScreen
+          posts={[]}
+          stations={stations.map((st) => ({ ...st, distance }))}
+          homeState="Abuja FCT"
+          onOpenDiscussion={() => undefined}
+          onOpenChat={() => undefined}
+          onOpenCreatePost={() => undefined}
+        />,
+      ),
+    );
+
+  it('is offered once there are distances to sort by', () => {
+    expect(nearest('1.2 km')).toBe(true);
+  });
+
+  it('is not offered when the position is unknown or blocked, where it would do nothing', () => {
+    expect(nearest('')).toBe(false);
+  });
+});

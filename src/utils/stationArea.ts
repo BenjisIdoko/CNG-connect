@@ -59,14 +59,14 @@ export function areaStations<T extends Placed>(
 }
 
 /**
- * Distance and drive time measured from the driver. A reloaded list carries stored values
- * that were measured from nowhere near them, so measure again wherever the list is shown.
+ * Distance and drive time measured from the driver, or none when we do not know where they
+ * are. A loaded list carries stored values that were measured from nowhere near them.
  */
 export function withDistancesFrom<T extends { lat?: number; lng?: number; distance: string; driveTime: string }>(
   stations: T[],
   position: { lat: number; lng: number } | null | undefined,
 ): T[] {
-  if (!position) return stations;
+  if (!position) return stations.map((st) => ({ ...st, distance: '', driveTime: '' }));
   return stations.map((st) => {
     if (st.lat == null || st.lng == null) return st;
     const km = getDistanceInKm(position.lat, position.lng, st.lat, st.lng);

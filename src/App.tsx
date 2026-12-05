@@ -285,8 +285,8 @@ export const App: React.FC = () => {
 
   // The state push and in-app alerts cover: where the driver last was, else their home state.
   const alertArea = useMemo(
-    () => alertState(stations, gpsStatus === 'denied' ? null : userCoords, userProfile.state),
-    [stations, userCoords, gpsStatus, userProfile.state],
+    () => alertState(stations, userCoords, userProfile.state),
+    [stations, userCoords, userProfile.state],
   );
 
   // Push notification permission state & toggle handler
@@ -381,6 +381,11 @@ export const App: React.FC = () => {
   // The list as the Map and Community show it: distances measured from the driver, also
   // after a refresh has replaced it with the stored values.
   const placedStations = useMemo(() => withDistancesFrom(stations, userCoords), [stations, userCoords]);
+  // The open station page too: a refresh hands it the stored values again.
+  const detailStation = useMemo(
+    () => (activeDetailStation ? withDistancesFrom([activeDetailStation], userCoords)[0] : null),
+    [activeDetailStation, userCoords],
+  );
 
   // Previous Station Status Map Ref for push notification transitions
   const prevStationStatusMapRef = useRef<Map<string, StationStatus>>(new Map());
@@ -618,7 +623,15 @@ export const App: React.FC = () => {
       console.debug('Geolocation watch status:', err.message);
       if (err.code === err.PERMISSION_DENIED) {
         setGpsStatus('denied');
+        // Blocked means forgotten: no saved spot left to draw, measure from or alert on.
+        setUserCoords(null);
         setLiveCoords(null);
+        lastFixRef.current = null;
+        try {
+          localStorage.removeItem('gasfinder_user_coords');
+        } catch {
+          // storage error
+        }
         showToast('Turn on location to find nearby stations');
       } else {
         setGpsStatus('unavailable');
@@ -1167,7 +1180,7 @@ export const App: React.FC = () => {
           ) : activeDetailStation ? (
             <StationDetailScreen
               onFlagReport={handleFlagReport}
-              station={activeDetailStation}
+              station={detailStation ?? activeDetailStation}
               user={userProfile}
               isFavorite={favoriteStationIds.includes(activeDetailStation.id)}
               onToggleFavorite={toggleFavoriteStation}
