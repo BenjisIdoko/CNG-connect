@@ -8,8 +8,12 @@ import { clearPendingReferral, getPendingReferral, parseReferralCode, setPending
 import { FEATURES } from '../config/features';
 import { RESEND_WAIT_SECONDS, codeBoxCount, formatCountdown, formatSentTime, wrongCodeMessage } from '../utils/loginCode';
 import { WRONG_CODE_MESSAGE } from '../utils/authErrors';
+import { useGoogleSignInAvailable } from '../hooks/useGoogleSignInAvailable';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface SignUpScreenProps {
+  /** A sentence to show on the first step, e.g. when coming back from a failed Google sign-in. */
+  initialError?: string | null;
   /** Called once the driver is fully signed in — for a returning driver this fires right after OTP verification; for a new driver, after they complete their profile. */
   onComplete: () => void;
   onCancel?: () => void;
@@ -24,8 +28,11 @@ interface SignUpScreenProps {
  * new driver and a returning one. A brand-new driver additionally sees a
  * short "complete your profile" step; a returning driver skips straight in.
  */
-export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel, onSignOut }) => {
-  const { sendLoginCode, verifyLoginCode, updateProfile, driverProfile, needsPhone } = useAuth();
+export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel, onSignOut, initialError }) => {
+  const { sendLoginCode, verifyLoginCode, signInWithGoogle, providerName, updateProfile, driverProfile, needsPhone } = useAuth();
+  const googleAvailable = useGoogleSignInAvailable();
+  const [isOpeningGoogle, setIsOpeningGoogle] = useState(false);
+  const [googleError, setGoogleError] = useState<string | null>(initialError ?? null);
 
   // A signed-in driver with no phone number lands straight on the profile step (it is
   // compulsory). One who already has a name only needs to add the number, so we ask for
@@ -50,7 +57,7 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
   const [codeSentAt, setCodeSentAt] = useState<Date | null>(null);
 
   // Step 3: profile completion (new drivers only)
-  const [fullName, setFullName] = useState(driverProfile.name || '');
+  const [fullName, setFullName] = useState(driverProfile.name || providerName);
   const [phone, setPhone] = useState('');
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [city, setCity] = useState('Abuja FCT');
@@ -134,6 +141,17 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
     }
   };
 
+  const handleGoogle = async () => {
+    setGoogleError(null);
+    setIsOpeningGoogle(true);
+    const res = await signInWithGoogle();
+    // On success the browser is already leaving for Google.
+    if (!res.success) {
+      setIsOpeningGoogle(false);
+      setGoogleError(res.error || "Google sign-in didn't work. Use your email below instead.");
+    }
+  };
+
   const handleResendCode = async () => {
     if (resendCooldown > 0) return;
     const emailValidation = validateEmail(email);
@@ -183,7 +201,6 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
     await updateProfile({
       name: fullName.trim() || 'CNG Driver',
       phone: phoneValidation.formatted || phone.trim(),
-      avatar: '',
       vehicle: `${vehicleYear} ${vehicleMake}`,
       cngKit:
         cngStatus === 'installed'
@@ -239,7 +256,7 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
       </h1>
       {step === 1 && (
         <p className="text-caption text-rd-text-tertiary leading-relaxed mt-2">
-          We&apos;ll email you a code. No password needed.
+          {googleAvailable ? 'Use Google, or we\u2019ll email you a code.' : 'We\u2019ll email you a code.'} No password needed.
         </p>
       )}
       {step === 2 && (
@@ -265,6 +282,21 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 flex-1">
           {step === 1 && (
             <div>
+              {googleAvailable && (
+                <div className="mb-5">
+                  <GoogleSignInButton busy={isOpeningGoogle} onClick={handleGoogle} />
+                  <p className="mt-5 flex items-center gap-3 text-micro text-rd-text-tertiary">
+                    <span aria-hidden="true" className="h-px flex-1 bg-rd-chip-grey" />
+                    or use your email
+                    <span aria-hidden="true" className="h-px flex-1 bg-rd-chip-grey" />
+                  </p>
+                </div>
+              )}
+              {googleError && (
+                <p role="alert" className="mb-3 text-micro font-semibold text-status-red">
+                  {googleError}
+                </p>
+              )}
               <div className={`flex items-center bg-white rounded-2xl px-4 h-14 transition-all ${
                 emailError ? 'ring-2 ring-status-red/40' : 'focus-within:ring-2 focus-within:ring-primary/40'
               }`}>

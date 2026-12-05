@@ -6,9 +6,12 @@ import { INITIAL_USER } from '../data/mockData';
 import { resizeToSquareJpeg } from '../utils/resizeImage';
 import { applyProfileUpdate, restoreFields } from '../utils/profileUpdate';
 import { friendlyAuthError } from '../utils/authErrors';
+import { suggestedName } from '../utils/googleSignIn';
 import { track, setAnalyticsUser } from '../services/analytics';
 
 export type UpdateProfileResult = { ok: true } | { ok: false; error: string };
+
+const GOOGLE_PENDING_KEY = 'cng_google_pending';
 
 interface AuthResult {
   success: boolean;
@@ -32,6 +35,10 @@ interface AuthContextType {
   /** Signed in and the saved profile has no phone number yet (a phone number is compulsory). */
   needsPhone: boolean;
   sendLoginCode: (email: string) => Promise<AuthResult>;
+  /** Leaves for Google and comes back signed in. The same email keeps the same account. */
+  signInWithGoogle: () => Promise<AuthResult>;
+  /** The name the sign-in provider gave, to pre-fill a new driver's profile; '' when none. */
+  providerName: string;
   verifyLoginCode: (email: string, code: string) => Promise<VerifyResult>;
   /** Password sign-in for the admin/manager dashboard only — see AdminAuthGate. */
   adminSignInWithPassword: (email: string, password: string) => Promise<AuthResult>;
@@ -147,6 +154,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSession(data.session);
         if (data.session) {
           loadProfile(data.session.user.id, data.session.user.email || '');
+          // Back from Google: count the sign-in once.
+          try {
+            if (sessionStorage.getItem(GOOGLE_PENDING_KEY)) {
+              sessionStorage.removeItem(GOOGLE_PENDING_KEY);
+              track('login_verified', { method: 'google' });
+            }
+          } catch {
+            /* storage blocked */
+          }
         }
         setIsAuthLoading(false);
       });
@@ -193,6 +209,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
     if (error) return { success: false, error: friendlyAuthError(error) };
     track('login_code_requested');
+    return { success: true };
+  }, []);
+
+  const signInWithGoogle = useCallback(async (): Promise<AuthResult> => {
+    const supabase = await getSupabase();
+    if (!supabase) return { success: false, error: 'Backend not configured.' };
+    track('login_google_started');
+    try {
+      sessionStorage.setItem(GOOGLE_PENDING_KEY, '1');
+    } catch {
+      /* storage blocked: only the sign-in count is affected */
+    }
+    const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}/` } });
+    if (error) return { success: false, error: friendlyAuthError(error) };
     return { success: true };
   }, []);
 
@@ -331,6 +361,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isNewDriver,
         needsPhone: Boolean(session) && isProfileLoaded && !driverProfile.phone.trim(),
         sendLoginCode,
+        signInWithGoogle,
+        providerName: suggestedName(session?.user.user_metadata),
         verifyLoginCode,
         adminSignInWithPassword,
         isPasswordRecovery,

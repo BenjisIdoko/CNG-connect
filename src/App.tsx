@@ -79,6 +79,7 @@ import {
 import { PushAlertPrompt } from './components/PushAlertPrompt';
 import { takeDueFollowUp } from './utils/followUp';
 import { carryPhotos } from './utils/stationPhotos';
+import { readOAuthError } from './utils/googleSignIn';
 import { isAtStation, stationsToPing, ARRIVAL_PROMPT_METERS, PRESENCE_TTL_MINUTES, type PingPosition } from './utils/geofencePresence';
 import { reportProofProblem } from './utils/reportProof';
 import { useBackLayer } from './utils/backLayer';
@@ -144,6 +145,8 @@ export const App: React.FC = () => {
   // App.tsx only tracks which auth screen (if any) is currently showing.
   const { isAuthenticated, isAuthLoading, isPasswordRecovery, driverProfile, needsPhone, updateProfile, uploadAvatar, signOut } = useAuth();
   const [authMode, setAuthMode] = useState<'onboarding' | 'signup' | null>(null);
+  // Read once, before the sign-in client tidies the address.
+  const [oauthError] = useState(() => readOAuthError(window.location.href));
 
   // Once the initial session check resolves, a guest (no session) sees the
   // onboarding screen; an already-signed-in driver goes straight into the
@@ -182,8 +185,9 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (isAuthLoading || hasAutoPromptedOnboarding.current) return;
     hasAutoPromptedOnboarding.current = true;
-    if (!isAuthenticated) setAuthMode('onboarding');
-  }, [isAuthLoading, isAuthenticated]);
+    // Back from a failed Google sign-in: open the sign-in screen, which says so, not the welcome slides.
+    if (!isAuthenticated) setAuthMode(oauthError ? 'signup' : 'onboarding');
+  }, [isAuthLoading, isAuthenticated, oauthError]);
 
   // Offline / Network Online Status Detector
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
@@ -1276,6 +1280,7 @@ export const App: React.FC = () => {
               onComplete={handleAuthComplete}
               onCancel={needsPhone ? undefined : () => (isAuthenticated ? setAuthMode(null) : setAuthMode('onboarding'))}
               onSignOut={handleSignOut}
+              initialError={oauthError}
             />
           )}
         </div>

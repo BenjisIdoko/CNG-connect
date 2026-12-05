@@ -19,6 +19,7 @@ export type EventName =
   | 'directions_clicked'
   | 'share_clicked'
   | 'login_code_requested'
+  | 'login_google_started'
   | 'login_verified'
   | 'admin_login_verified'
   | 'report_started'
