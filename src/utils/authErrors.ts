@@ -1,4 +1,4 @@
-type AuthErrorLike = { message?: string; status?: number } | null | undefined;
+type AuthErrorLike = { message?: string; status?: number; code?: string } | null | undefined;
 
 /**
  * The sentence to show a driver for a sign-in error. A restricted or failing service, too many attempts and a
@@ -16,6 +16,10 @@ export function friendlyAuthError(error: AuthErrorLike, fallback = 'Something we
   }
   if (status === 0 || /failed to fetch|networkerror|network request failed|load failed/i.test(message)) {
     return 'No connection. Check your internet and try again.';
+  }
+  // Asking for a new code cancels the old one, so a late-arriving earlier email is the usual cause.
+  if (error?.code === 'otp_expired' || /token has expired or is invalid/i.test(message)) {
+    return "That code didn't work. Use the newest email, or tap Resend code.";
   }
   return message || fallback;
 }

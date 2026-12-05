@@ -29,8 +29,13 @@ describe('friendlyAuthError', () => {
     expect(friendlyAuthError({ message: 'NetworkError when attempting to fetch resource.' })).toBe('No connection. Check your internet and try again.');
   });
 
-  it('keeps the original wording for errors the person can act on, such as a wrong code', () => {
-    expect(friendlyAuthError({ status: 403, message: 'Token has expired or is invalid' })).toBe('Token has expired or is invalid');
+  it('tells a driver with a wrong or old code what to do next', () => {
+    const NEWEST = "That code didn't work. Use the newest email, or tap Resend code.";
+    expect(friendlyAuthError({ status: 403, message: 'Token has expired or is invalid' })).toBe(NEWEST);
+    expect(friendlyAuthError({ status: 403, message: 'whatever', code: 'otp_expired' })).toBe(NEWEST);
+  });
+
+  it('keeps the original wording for other errors the person can act on', () => {
     expect(friendlyAuthError({ status: 400, message: 'Invalid login credentials' })).toBe('Invalid login credentials');
   });
 

@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { Icon } from './common/Icon';
 import { clearPendingReferral, getPendingReferral, parseReferralCode, setPendingReferral } from '../utils/referral';
 import { FEATURES } from '../config/features';
+import { codeBoxCount } from '../utils/loginCode';
 
 interface SignUpScreenProps {
   /** Called once the driver is fully signed in — for a returning driver this fires right after OTP verification; for a new driver, after they complete their profile. */
@@ -198,7 +199,7 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
 
   const isBusy = isSendingCode || isVerifyingCode || isSavingProfile;
 
-  const codeBoxes = Math.min(10, Math.max(6, userCodeInput.length));
+  const codeBoxes = codeBoxCount(userCodeInput.length);
   const fmtCooldown = `0:${String(resendCooldown).padStart(2, '0')}`;
 
   return (
@@ -231,7 +232,8 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
       )}
       {step === 2 && (
         <p className="text-caption text-rd-text-tertiary leading-relaxed mt-2">
-          Sent to <strong className="text-rd-ink">{email}</strong>. Works for new and returning drivers.
+          Sent to <strong className="text-rd-ink">{email}</strong>. It can take a minute, so check Spam too. Use the newest
+          email: a new code cancels the old one.
         </p>
       )}
       {step === 3 && (
