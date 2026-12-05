@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { Icon } from './common/Icon';
 import { clearPendingReferral, getPendingReferral, parseReferralCode, setPendingReferral } from '../utils/referral';
 import { FEATURES } from '../config/features';
-import { codeBoxCount } from '../utils/loginCode';
+import { RESEND_WAIT_SECONDS, codeBoxCount, formatCountdown } from '../utils/loginCode';
 
 interface SignUpScreenProps {
   /** Called once the driver is fully signed in — for a returning driver this fires right after OTP verification; for a new driver, after they complete their profile. */
@@ -43,6 +43,8 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
   const [codeError, setCodeError] = useState<string | null>(null);
   const [isVerifyingCode, setIsVerifyingCode] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  // The address the last code went to, so going back and forward does not send (and cancel) another one.
+  const [codeSentTo, setCodeSentTo] = useState('');
 
   // Step 3: profile completion (new drivers only)
   const [fullName, setFullName] = useState(driverProfile.name || '');
@@ -80,6 +82,10 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
 
     setEmailError(null);
     setPhoneError(null);
+    if (resendCooldown > 0 && codeSentTo === emailValidation.normalized) {
+      setStep(2);
+      return;
+    }
     setIsSendingCode(true);
     const res = await sendLoginCode(emailValidation.normalized || email);
     setIsSendingCode(false);
@@ -89,7 +95,8 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
       return;
     }
 
-    setResendCooldown(60);
+    setResendCooldown(RESEND_WAIT_SECONDS);
+    setCodeSentTo(emailValidation.normalized || email);
     setUserCodeInput('');
     setCodeError(null);
     setStep(2);
@@ -134,7 +141,7 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
       setCodeError(res.error || 'Failed to resend code.');
       return;
     }
-    setResendCooldown(60);
+    setResendCooldown(RESEND_WAIT_SECONDS);
     setUserCodeInput('');
     setCodeError(null);
   };
@@ -200,7 +207,7 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
   const isBusy = isSendingCode || isVerifyingCode || isSavingProfile;
 
   const codeBoxes = codeBoxCount(userCodeInput.length);
-  const fmtCooldown = `0:${String(resendCooldown).padStart(2, '0')}`;
+  const fmtCooldown = formatCountdown(resendCooldown);
 
   return (
     // data-theme="light": same reasoning as the other rebuilt screens — the handoff has no
@@ -232,8 +239,8 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
       )}
       {step === 2 && (
         <p className="text-caption text-rd-text-tertiary leading-relaxed mt-2">
-          Sent to <strong className="text-rd-ink">{email}</strong>. Not there? Pull down to refresh your email app and check
-          Spam. Use the newest email: a new code cancels the old one.
+          Sent to <strong className="text-rd-ink">{email}</strong>. It can take a couple of minutes: pull down to refresh your
+          email app and check Spam. Use the newest email: a new code cancels the old one.
         </p>
       )}
       {step === 3 && (
