@@ -4,6 +4,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
 import { defineConfig, Plugin } from 'vite';
 import { GoogleGenAI } from '@google/genai';
+import { NETWORK_ONLY_PAGES } from './src/config/pwaPages';
 
 // Unique per build. Baked into the app (__BUILD_ID__) and published as
 // /version.json so a running/installed copy can tell it is out of date.
@@ -139,6 +140,7 @@ export default defineConfig(() => {
           // not worth precaching for every driver.
           globIgnores: ['sw-custom.js', 'version.json', '**/AdminScreen-*.js'],
           importScripts: ['sw-custom.js'],
+          navigateFallbackDenylist: NETWORK_ONLY_PAGES,
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/.*\.tile\.openstreetmap\.org\/.*/i,
