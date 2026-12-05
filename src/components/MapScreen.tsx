@@ -27,6 +27,7 @@ import { SuggestStationModal } from './SuggestStationModal';
 import { haptic, prefersReducedMotion } from '../utils/haptics';
 import { getPinConfidence, getAccuracyRadiusM } from '../utils/locationPrecision';
 import { isSameState } from '../utils/proximityAlertEngine';
+import { areaStations } from '../utils/stationArea';
 import { track } from '../services/analytics';
 
 // Bundle Leaflet's default marker assets through Vite so the map works offline
@@ -51,6 +52,8 @@ interface MapScreenProps {
   onNavigate: (station: GasStation) => void;
   gpsStatus?: GpsStatus;
   userGps?: { lat: number; lng: number } | null;
+  /** This visit's fix only (never a saved one); the default station list follows it. */
+  areaPosition?: { lat: number; lng: number } | null;
   onGpsStatusChange?: (status: GpsStatus, coords?: { lat: number; lng: number }) => void;
   onSuggestStation?: (suggestion: Omit<StationSuggestion, 'id' | 'createdAt' | 'status'>) => void;
   onShareApp?: () => void;
@@ -67,6 +70,7 @@ export const MapScreen: React.FC<MapScreenProps> = ({
   onNavigate,
   gpsStatus: propGpsStatus,
   userGps: propUserGps,
+  areaPosition,
   onGpsStatusChange,
   onSuggestStation,
   onShareApp,
@@ -236,7 +240,7 @@ export const MapScreen: React.FC<MapScreenProps> = ({
     const t = setTimeout(() => setGpsGracePassed(true), 4000);
     return () => clearTimeout(t);
   }, []);
-  const showAreaFallback = gpsGracePassed && gpsStatus !== 'active' && !areaBannerDismissed;
+  const showAreaFallback = gpsGracePassed && gpsStatus !== 'active' && !areaPosition && !areaBannerDismissed;
 
   const handleCitySelect = (cityId: string) => {
     setActiveCity(cityId);
@@ -296,15 +300,13 @@ export const MapScreen: React.FC<MapScreenProps> = ({
     return match ? parseFloat(match[1]) : 999;
   };
 
-  // Default view is scoped to the driver's home state, but the moment they
-  // type a search term or pick a city the scope widens to every station so
-  // cross-state search actually returns results.
+  // Default view is the stations around the driver (their home state when the position is
+  // unknown), but the moment they type a search term or pick a city the scope widens to
+  // every station so cross-state search actually returns results.
   const baseStations = useMemo(() => {
-    const scopeToHome = homeState && !searchQuery.trim() && activeCity === 'all';
-    if (!scopeToHome) return stations;
-    const inHome = stations.filter((st) => isSameState(st.state, homeState));
-    return inHome.length > 0 ? inHome : stations;
-  }, [stations, homeState, searchQuery, activeCity]);
+    const widened = searchQuery.trim() !== '' || activeCity !== 'all';
+    return widened ? stations : areaStations(stations, areaPosition, homeState);
+  }, [stations, areaPosition, homeState, searchQuery, activeCity]);
 
   const matchesScope = (st: GasStation) => {
     const matchesStationType =
@@ -380,14 +382,16 @@ export const MapScreen: React.FC<MapScreenProps> = ({
     }
     map.flyTo(target, zoom, { duration });
   };
-  const fitSourceRef = useRef<'none' | 'stations' | 'gps'>('none');
+  const fitSourceRef = useRef<'none' | 'stations' | 'saved' | 'live'>('none');
   const touchedRef = useRef(false);
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || initialFitRef.current || touchedRef.current) return;
     if (userGps) {
-      if (fitSourceRef.current === 'gps') return;
-      fitSourceRef.current = 'gps';
+      // A saved position may be from another city, so the first live fix frames the map again.
+      const source = areaPosition ? 'live' : 'saved';
+      if (fitSourceRef.current === 'live' || fitSourceRef.current === source) return;
+      fitSourceRef.current = source;
       // Show the driver AND their few nearest stations, so there are pins in view straight away.
       const near = [...filteredStations]
         .filter((st) => st.lat != null && st.lng != null)
@@ -424,7 +428,7 @@ export const MapScreen: React.FC<MapScreenProps> = ({
       maxZoom: 12,
       animate: false,
     });
-  }, [filteredStations, userGps, homeState]);
+  }, [filteredStations, userGps, areaPosition, homeState]);
 
   const nearestTop5Stations = [...filteredStations]
     .sort((a, b) => getDistanceKm(a) - getDistanceKm(b))

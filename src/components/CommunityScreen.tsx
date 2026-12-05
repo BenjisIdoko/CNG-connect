@@ -4,7 +4,7 @@ import { StationGroupInfoSheet } from './StationGroupInfoSheet';
 import { EmptyState } from './common/EmptyState';
 import type { LeaderboardDriver } from '../utils/reputationEngine';
 import { apiService } from '../services/apiService';
-import { isSameState } from '../utils/proximityAlertEngine';
+import { areaStations } from '../utils/stationArea';
 import { currentStatus, describeStatus } from '../utils/stationFreshness';
 import { useNow } from '../hooks/useNow';
 import { Icon } from './common/Icon';
@@ -22,9 +22,11 @@ const STATUS_OPTIONS: { id: string; label: string; dotColor?: string }[] = [
 interface CommunityScreenProps {
   posts: CommunityPost[];
   stations?: GasStation[];
-  /** Driver's registered state — station groups default to it until the
-   *  driver searches, which widens to every station group nationwide. */
+  /** Driver's registered state, used when we don't know where they are. */
   homeState?: string;
+  /** Where the driver is now (this visit's fix). Station groups follow it until they
+   *  search, which widens to every station group nationwide. */
+  areaPosition?: { lat: number; lng: number } | null;
   onOpenDiscussion: (post: CommunityPost) => void;
   onOpenChat: (post: CommunityPost) => void;
   onOpenCreatePost: () => void;
@@ -38,6 +40,7 @@ export const CommunityScreen: React.FC<CommunityScreenProps> = ({
   posts,
   stations = [],
   homeState,
+  areaPosition,
   onOpenDiscussion,
   onOpenChat,
   onOpenCreatePost,
@@ -134,13 +137,7 @@ export const CommunityScreen: React.FC<CommunityScreenProps> = ({
     return matchesCategory && matchesSearch;
   });
 
-  const scopedStationGroups =
-    homeState && !searchQuery.trim()
-      ? (() => {
-          const inHome = stations.filter((st) => isSameState(st.state, homeState));
-          return inHome.length > 0 ? inHome : stations;
-        })()
-      : stations;
+  const scopedStationGroups = searchQuery.trim() ? stations : areaStations(stations, areaPosition, homeState);
 
   const filteredStations = scopedStationGroups
     .filter((st) => {

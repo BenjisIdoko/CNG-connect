@@ -49,6 +49,7 @@ import {
   getDistanceInKm,
   isSameState,
 } from './utils/proximityAlertEngine';
+import { withDistancesFrom } from './utils/stationArea';
 import {
   detectStatusTransition,
   checkShouldNotifyDriver,
@@ -364,6 +365,14 @@ export const App: React.FC = () => {
     }
   });
 
+  // This visit's fix only. userCoords may be last visit's, from another city, so the
+  // default station list follows this one and uses the home state until it arrives.
+  const [liveCoords, setLiveCoords] = useState<{ lat: number; lng: number } | null>(null);
+
+  // The list as the Map and Community show it: distances measured from the driver, also
+  // after a refresh has replaced it with the stored values.
+  const placedStations = useMemo(() => withDistancesFrom(stations, userCoords), [stations, userCoords]);
+
   // Previous Station Status Map Ref for push notification transitions
   const prevStationStatusMapRef = useRef<Map<string, StationStatus>>(new Map());
 
@@ -405,13 +414,6 @@ export const App: React.FC = () => {
     setStations(newStations);
     flashStations(changed);
   }, [userProfile, userCoords, favoriteStationIds, flashStations]);
-
-  // State-Level Scoping: Driver sees stations in their current/registered state
-  const scopedStations = useMemo(() => {
-    if (!userProfile.state) return stations;
-    const filtered = stations.filter((st) => isSameState(st.state, userProfile.state));
-    return filtered.length > 0 ? filtered : stations;
-  }, [stations, userProfile.state]);
 
   // Load backend data from API Service on mount
   const [liveStationsSettled, setLiveStationsSettled] = useState(false);
@@ -563,6 +565,7 @@ export const App: React.FC = () => {
       const { latitude, longitude } = pos.coords;
       const coords = { lat: latitude, lng: longitude };
       setUserCoords(coords);
+      setLiveCoords(coords);
       setGpsStatus('active');
       try {
         localStorage.setItem('gasfinder_user_coords', JSON.stringify(coords));
@@ -577,18 +580,7 @@ export const App: React.FC = () => {
       pingPresenceFromFix(fix, now);
       // Dynamically compute exact distance & drive time for all stations relative to user's real GPS position
       setStations((prevStations) => {
-        const updated = prevStations.map((st) => {
-          if (st.lat != null && st.lng != null) {
-            const distKm = getDistanceInKm(latitude, longitude, st.lat, st.lng);
-            const driveMins = Math.round(distKm * 2.5 + 2);
-            return {
-              ...st,
-              distance: `${distKm.toFixed(1)} km`,
-              driveTime: `${driveMins} min drive`,
-            };
-          }
-          return st;
-        });
+        const updated = withDistancesFrom(prevStations, coords);
 
         // Sort by closest distance to driver's live location
         return updated.sort((a, b) => {
@@ -627,6 +619,7 @@ export const App: React.FC = () => {
       console.debug('Geolocation watch status:', err.message);
       if (err.code === err.PERMISSION_DENIED) {
         setGpsStatus('denied');
+        setLiveCoords(null);
         showToast('Turn on location to find nearby stations');
       } else {
         setGpsStatus('unavailable');
@@ -1188,7 +1181,7 @@ export const App: React.FC = () => {
           ) : activeTab === 'map' ? (
             <MapScreen
               flashIds={flashIds}
-              stations={stations}
+              stations={placedStations}
               homeState={userProfile.state}
               selectedStation={selectedStation}
               onSelectStation={(st) => setSelectedStation(st)}
@@ -1196,10 +1189,14 @@ export const App: React.FC = () => {
               onNavigate={handleNavigate}
               gpsStatus={gpsStatus}
               userGps={userCoords}
+              areaPosition={liveCoords}
               onShareApp={handleShareAppLink}
               onGpsStatusChange={(status, coords) => {
                 setGpsStatus(status);
-                if (coords) setUserCoords(coords);
+                if (coords) {
+                  setUserCoords(coords);
+                  setLiveCoords(coords);
+                }
               }}
               onSuggestStation={async (s) => {
                 if (!requireAuth()) return;
@@ -1219,8 +1216,9 @@ export const App: React.FC = () => {
           ) : activeTab === 'community' ? (
             <CommunityScreen
               posts={posts}
-              stations={stations}
+              stations={placedStations}
               homeState={userProfile.state}
+              areaPosition={liveCoords}
               onOpenDiscussion={(p) => setActiveDiscussionPost(p)}
               onOpenChat={(p) => setActiveChatPost(p)}
               onOpenCreatePost={() => setIsCreatePostOpen(true)}
