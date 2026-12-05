@@ -80,6 +80,7 @@ import { PushAlertPrompt } from './components/PushAlertPrompt';
 import { takeDueFollowUp } from './utils/followUp';
 import { carryPhotos } from './utils/stationPhotos';
 import { readOAuthError } from './utils/googleSignIn';
+import { reportRejectionMessage } from './utils/reportRejection';
 import { isAtStation, stationsToPing, ARRIVAL_PROMPT_METERS, PRESENCE_TTL_MINUTES, type PingPosition } from './utils/geofencePresence';
 import { reportProofProblem } from './utils/reportProof';
 import { useBackLayer } from './utils/backLayer';
@@ -813,13 +814,21 @@ export const App: React.FC = () => {
       return;
     }
 
-    track('report_submitted', { status: newStatus, has_photo: true, source: 'form', station_id: station.id });
+    let updatedStations: GasStation[];
+    try {
+      updatedStations = await apiService.submitReport(station.id, newReport, newStatus);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : '';
+      track('report_blocked', { station_id: station.id, stage: 'server', reason: reason.slice(0, 60) });
+      showToast(reportRejectionMessage(reason), 'warn');
+      return;
+    }
 
+    // Celebrate only once the report is really in.
+    track('report_submitted', { status: newStatus, has_photo: true, source: 'form', station_id: station.id });
     setBurst({ status: newStatus, key: Date.now() });
     haptic(15);
     flashStations([station.id]);
-
-    const updatedStations = await apiService.submitReport(station.id, newReport, newStatus);
     updateStationsWithAlerts(updatedStations);
 
     const activeSt = updatedStations.find((s) => s.id === station.id);

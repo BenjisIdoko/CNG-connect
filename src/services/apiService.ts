@@ -217,6 +217,14 @@ const PHOTO_CACHE_MS = 5 * 60 * 1000;
 const photoCache = new Map<string, { at: number; photos: StationPhotos }>();
 const photoInFlight = new Map<string, Promise<StationPhotos>>();
 
+/** The database refused (or never received) a report; `message` is its reason. Nothing was kept. */
+export class ReportRejectedError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'ReportRejectedError';
+  }
+}
+
 export const apiService = {
   /**
    * The pictures for one station's reports and media. The station list leaves them out (they are most of
@@ -458,6 +466,10 @@ export const apiService = {
 
         if (reportError) {
           console.error('Supabase station_reports insert failed:', reportError.message, reportError);
+          // Not posted: take back the optimistic copy on this phone and tell the caller, so the driver is not
+          // shown a report nobody else can see.
+          saveLocalStations(currentStations);
+          throw new ReportRejectedError(reportError.message);
         }
 
         // B. Insert into station_media table if photo attached
@@ -533,6 +545,7 @@ export const apiService = {
           return mergedStations;
         }
       } catch (err) {
+        if (err instanceof ReportRejectedError) throw err;
         console.error('API Service submitReport Supabase exception, using updated local cache:', err);
       }
     }
