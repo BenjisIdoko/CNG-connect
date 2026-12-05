@@ -232,8 +232,8 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
       )}
       {step === 2 && (
         <p className="text-caption text-rd-text-tertiary leading-relaxed mt-2">
-          Sent to <strong className="text-rd-ink">{email}</strong>. It can take a minute, so check Spam too. Use the newest
-          email: a new code cancels the old one.
+          Sent to <strong className="text-rd-ink">{email}</strong>. Not there? Pull down to refresh your email app and check
+          Spam. Use the newest email: a new code cancels the old one.
         </p>
       )}
       {step === 3 && (
