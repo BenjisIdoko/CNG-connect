@@ -1,3 +1,6 @@
+/** The one message for a code Supabase rejects (wrong, expired, or cancelled by a newer one). */
+export const WRONG_CODE_MESSAGE = "That code didn't work. Use the newest email, or tap Resend code.";
+
 type AuthErrorLike = { message?: string; status?: number; code?: string } | null | undefined;
 
 /**
@@ -19,7 +22,7 @@ export function friendlyAuthError(error: AuthErrorLike, fallback = 'Something we
   }
   // Asking for a new code cancels the old one, so a late-arriving earlier email is the usual cause.
   if (error?.code === 'otp_expired' || /token has expired or is invalid/i.test(message)) {
-    return "That code didn't work. Use the newest email, or tap Resend code.";
+    return WRONG_CODE_MESSAGE;
   }
   return message || fallback;
 }

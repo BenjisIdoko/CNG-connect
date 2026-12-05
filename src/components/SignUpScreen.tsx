@@ -6,7 +6,8 @@ import { useAuth } from '../context/AuthContext';
 import { Icon } from './common/Icon';
 import { clearPendingReferral, getPendingReferral, parseReferralCode, setPendingReferral } from '../utils/referral';
 import { FEATURES } from '../config/features';
-import { RESEND_WAIT_SECONDS, codeBoxCount, formatCountdown } from '../utils/loginCode';
+import { RESEND_WAIT_SECONDS, codeBoxCount, formatCountdown, formatSentTime, wrongCodeMessage } from '../utils/loginCode';
+import { WRONG_CODE_MESSAGE } from '../utils/authErrors';
 
 interface SignUpScreenProps {
   /** Called once the driver is fully signed in — for a returning driver this fires right after OTP verification; for a new driver, after they complete their profile. */
@@ -45,6 +46,8 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
   const [resendCooldown, setResendCooldown] = useState(0);
   // The address the last code went to, so going back and forward does not send (and cancel) another one.
   const [codeSentTo, setCodeSentTo] = useState('');
+  // When the working code was sent: only that email's code is accepted, so the screen names it by time.
+  const [codeSentAt, setCodeSentAt] = useState<Date | null>(null);
 
   // Step 3: profile completion (new drivers only)
   const [fullName, setFullName] = useState(driverProfile.name || '');
@@ -97,6 +100,7 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
 
     setResendCooldown(RESEND_WAIT_SECONDS);
     setCodeSentTo(emailValidation.normalized || email);
+    setCodeSentAt(new Date());
     setUserCodeInput('');
     setCodeError(null);
     setStep(2);
@@ -119,7 +123,7 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
     setIsVerifyingCode(false);
 
     if (!res.success) {
-      setCodeError(res.error || 'Verification failed. Please check your code.');
+      setCodeError(res.error === WRONG_CODE_MESSAGE ? wrongCodeMessage(codeSentAt) : res.error || 'Verification failed. Please check your code.');
       return;
     }
 
@@ -142,6 +146,7 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
       return;
     }
     setResendCooldown(RESEND_WAIT_SECONDS);
+    setCodeSentAt(new Date());
     setUserCodeInput('');
     setCodeError(null);
   };
@@ -239,8 +244,13 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
       )}
       {step === 2 && (
         <p className="text-caption text-rd-text-tertiary leading-relaxed mt-2">
-          Sent to <strong className="text-rd-ink">{email}</strong>. It can take a couple of minutes: pull down to refresh your
-          email app and check Spam. Use the newest email: a new code cancels the old one.
+          Sent to <strong className="text-rd-ink">{email}</strong>
+          {codeSentAt && (
+            <>
+              {' '}at <strong className="text-rd-ink">{formatSentTime(codeSentAt)}</strong>
+            </>
+          )}
+          . Use the code from that email only. If it isn&apos;t showing, pull down to refresh your email app and check Spam.
         </p>
       )}
       {step === 3 && (
@@ -365,12 +375,6 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onComplete, onCancel
                 >
                   {resendCooldown > 0 ? `Resend in ${fmtCooldown}` : 'Resend code'}
                 </button>
-              </div>
-              <div className="mt-4 flex items-start gap-2.5 bg-white rounded-2xl p-3.5">
-                <span aria-hidden="true" className="material-symbols-outlined text-primary text-[18px] shrink-0 mt-0.5">mail</span>
-                <p className="text-micro text-rd-text-tertiary leading-relaxed">
-                  Got a link instead of a code? Tap it on this phone and you&apos;ll be signed in.
-                </p>
               </div>
             </div>
           )}
