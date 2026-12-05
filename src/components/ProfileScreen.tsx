@@ -190,10 +190,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     onClick?: () => void;
     right?: React.ReactNode;
     danger?: boolean;
-  }> = ({ icon, label, hint, onClick, right, danger }) => (
+    /** Let a wide control drop to its own line rather than cover the label. */
+    wrap?: boolean;
+  }> = ({ icon, label, hint, onClick, right, danger, wrap }) => (
     <div
       onClick={onClick}
-      className={`px-4 py-3.5 flex items-center justify-between gap-3 ${onClick ? 'cursor-pointer active:bg-surface-container' : ''}`}
+      className={`px-4 py-3.5 flex items-center justify-between gap-3 ${wrap ? 'flex-wrap ' : ''}${onClick ? 'cursor-pointer active:bg-surface-container' : ''}`}
     >
       <div className="flex items-center gap-3 min-w-0">
         <span aria-hidden="true" className={`material-symbols-outlined text-[20px] ${danger ? 'text-status-red' : 'text-outline'}`}>{icon}</span>
@@ -381,8 +383,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <Row
               icon="dark_mode"
               label="Appearance"
+              wrap
               right={
-                <div role="radiogroup" aria-label="Appearance" className="flex gap-0.5 bg-surface-container rounded-full p-0.5">
+                <div role="radiogroup" aria-label="Appearance" className="flex grow sm:grow-0 gap-0.5 bg-surface-container rounded-full p-0.5">
                   {(
                     [
                       ['system', 'Auto'],
@@ -398,7 +401,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         setThemePref(pref);
                         setThemePrefState(pref);
                       }}
-                      className={`min-h-11 px-3 rounded-full text-overline font-bold transition-colors ${
+                      className={`flex-1 min-h-11 px-3 rounded-full text-overline font-bold transition-colors ${
                         themePref === pref ? 'bg-rd-selected text-rd-on-selected' : 'text-outline'
                       }`}
                     >
