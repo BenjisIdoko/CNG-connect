@@ -33,6 +33,18 @@ export interface Subscriber {
   favorite_station_ids: string[] | null;
 }
 
+// The server sends a request to whatever address a phone saved, so only the push services browsers really use
+// are allowed. The database applies the same rule when saving (supabase/push-subscriptions.sql); a test keeps
+// both senders and the database identical (api files cannot import a shared helper).
+export const PUSH_ADDRESS_PATTERN = String.raw`^https://(fcm\.googleapis\.com|android\.googleapis\.com|jmt17\.google\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)/[A-Za-z0-9._~:/?=&%+-]+$`;
+const PUSH_ADDRESS = new RegExp(PUSH_ADDRESS_PATTERN);
+export function isPushServiceAddress(address: string): boolean {
+  return address.length <= 2000 && PUSH_ADDRESS.test(address);
+}
+
+/** A push service that does not answer is given up on, so one address cannot hold up everyone else's alert. */
+const SEND_TIMEOUT_MS = 10_000;
+
 const oneLine = (value: string) => value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** The text a driver reads. It names the station and the city, never a person. */
@@ -116,7 +128,7 @@ export function pickAudience(subscribers: Subscriber[], station: { id: string; s
   const seen = new Set<string>();
   const chosen: Subscriber[] = [];
   for (const sub of subscribers) {
-    if (sub.user_id === posterId || seen.has(sub.endpoint)) continue;
+    if (sub.user_id === posterId || seen.has(sub.endpoint) || !isPushServiceAddress(sub.endpoint)) continue;
     const favourited = (sub.favorite_station_ids || []).includes(station.id);
     if (favourited || sameState(sub.state, station.state)) {
       seen.add(sub.endpoint);
@@ -260,7 +272,7 @@ export default async function handler(req: any, res: any) {
       const batch = audience.slice(i, i + CHUNK);
       const outcomes = await Promise.allSettled(
         batch.map((sub) =>
-          webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { TTL: 3600, urgency: 'high' }),
+          webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { TTL: 3600, urgency: 'high', timeout: SEND_TIMEOUT_MS }),
         ),
       );
       outcomes.forEach((outcome, index) => {

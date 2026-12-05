@@ -83,8 +83,8 @@ beforeEach(() => {
   results.push_subscriptions = {
     select: {
       data: [
-        { endpoint: 'https://push.example/phone', p256dh: 'p', auth: 'a' },
-        { endpoint: 'https://push.example/tablet', p256dh: 'p', auth: 'a' },
+        { endpoint: 'https://fcm.googleapis.com/fcm/send/phone', p256dh: 'p', auth: 'a' },
+        { endpoint: 'https://fcm.googleapis.com/fcm/send/tablet', p256dh: 'p', auth: 'a' },
       ],
       error: null,
     },
@@ -150,11 +150,25 @@ describe('notify-test handler', () => {
   });
 
   it('sends only to the named phone when the app says which one this is', async () => {
-    results.push_subscriptions.select = { data: [{ endpoint: 'https://push.example/phone', p256dh: 'p', auth: 'a' }], error: null };
+    results.push_subscriptions.select = { data: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/phone', p256dh: 'p', auth: 'a' }], error: null };
     const res = makeRes();
-    await handler(post({ endpoint: 'https://push.example/phone' }), res);
-    expect(calls).toContainEqual(['push_subscriptions', 'eq', ['endpoint', 'https://push.example/phone']]);
+    await handler(post({ endpoint: 'https://fcm.googleapis.com/fcm/send/phone' }), res);
+    expect(calls).toContainEqual(['push_subscriptions', 'eq', ['endpoint', 'https://fcm.googleapis.com/fcm/send/phone']]);
     expect(res.body).toEqual({ sent: 1, devices: 1, removed: 0 });
+  });
+
+  it('never contacts a saved address that is not a push service', async () => {
+    results.push_subscriptions.select.data.push({ endpoint: 'https://attacker.example/collect', p256dh: 'p', auth: 'a' });
+    const res = makeRes();
+    await handler(post({}), res);
+    expect(res.body).toEqual({ sent: 2, devices: 2, removed: 0 });
+    expect(sendNotification.mock.calls.map((c) => (c[0] as { endpoint: string }).endpoint)).not.toContain('https://attacker.example/collect');
+  });
+
+  it('gives up on a push service that does not answer within 10 seconds', async () => {
+    await handler(post({}), makeRes());
+    for (const [, , options] of sendNotification.mock.calls) expect(options).toMatchObject({ timeout: 10_000 });
+    expect(sendNotification).toHaveBeenCalledTimes(2);
   });
 
   it('answers "no devices" without sending when the caller has no registered phone', async () => {
@@ -217,12 +231,12 @@ describe('notify-test handler', () => {
 
   it('filters the read to the caller AND the named phone on the same query', async () => {
     getUser.mockResolvedValue({ data: { user: { id: 'caller-9' } }, error: null });
-    await handler(post({ endpoint: 'https://push.example/phone' }), makeRes());
+    await handler(post({ endpoint: 'https://fcm.googleapis.com/fcm/send/phone' }), makeRes());
     const read = chains.find((c) => c.table === 'push_subscriptions' && c.calls[0][0] === 'select');
     expect(read?.calls).toEqual([
       ['select', ['endpoint, p256dh, auth']],
       ['eq', ['user_id', 'caller-9']],
-      ['eq', ['endpoint', 'https://push.example/phone']],
+      ['eq', ['endpoint', 'https://fcm.googleapis.com/fcm/send/phone']],
     ]);
   });
 
@@ -247,7 +261,7 @@ describe('notify-test handler', () => {
     expect(del?.calls).toEqual([
       ['delete', []],
       ['eq', ['user_id', 'caller-9']],
-      ['in', ['endpoint', ['https://push.example/tablet']]],
+      ['in', ['endpoint', ['https://fcm.googleapis.com/fcm/send/tablet']]],
     ]);
   });
 });

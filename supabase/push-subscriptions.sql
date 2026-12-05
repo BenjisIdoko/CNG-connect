@@ -70,7 +70,10 @@ begin
   if auth.uid() is null then
     raise exception 'not authorized';
   end if;
-  if p_endpoint is null or p_endpoint !~ '^https://' or length(p_endpoint) > 2000 then
+  -- Only the push services browsers really use: the server later sends a request to this address.
+  -- The same pattern is in both api/notify-*.ts files (a test keeps them identical).
+  if p_endpoint is null or length(p_endpoint) > 2000
+     or p_endpoint !~ '^https://(fcm\.googleapis\.com|android\.googleapis\.com|jmt17\.google\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)/[A-Za-z0-9._~:/?=&%+-]+$' then
     raise exception 'Invalid subscription';
   end if;
   if coalesce(p_p256dh, '') = '' or length(p_p256dh) > 200 or coalesce(p_auth, '') = '' or length(p_auth) > 200 then
@@ -79,6 +82,9 @@ begin
   if cardinality(v_favorites) > 100 then
     raise exception 'Too many favourites';
   end if;
+
+  -- one registration at a time per person, so two at once cannot slip past the limit below
+  perform pg_advisory_xact_lock(hashtext('pushsub:' || auth.uid()::text));
 
   -- A phone that changes account is re-assigned to the new account: the endpoint is the phone itself.
   insert into push_subscriptions (user_id, endpoint, p256dh, auth, state, favorite_station_ids)
@@ -90,6 +96,15 @@ begin
         state = excluded.state,
         favorite_station_ids = excluded.favorite_station_ids,
         updated_at = now();
+
+  -- Five phones or browsers per person. A sixth replaces the one not seen for longest.
+  delete from push_subscriptions
+  where id in (
+    select id from push_subscriptions
+    where user_id = auth.uid() and endpoint <> p_endpoint
+    order by updated_at desc, created_at desc, id
+    offset 4
+  );
 end;
 $$;
 

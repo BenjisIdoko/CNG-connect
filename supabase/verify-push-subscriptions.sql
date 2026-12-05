@@ -77,7 +77,10 @@ begin
   if auth.uid() is null then
     raise exception 'not authorized';
   end if;
-  if p_endpoint is null or p_endpoint !~ '^https://' or length(p_endpoint) > 2000 then
+  -- Only the push services browsers really use: the server later sends a request to this address.
+  -- The same pattern is in both api/notify-*.ts files (a test keeps them identical).
+  if p_endpoint is null or length(p_endpoint) > 2000
+     or p_endpoint !~ '^https://(fcm\.googleapis\.com|android\.googleapis\.com|jmt17\.google\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)/[A-Za-z0-9._~:/?=&%+-]+$' then
     raise exception 'Invalid subscription';
   end if;
   if coalesce(p_p256dh, '') = '' or length(p_p256dh) > 200 or coalesce(p_auth, '') = '' or length(p_auth) > 200 then
@@ -86,6 +89,9 @@ begin
   if cardinality(v_favorites) > 100 then
     raise exception 'Too many favourites';
   end if;
+
+  -- one registration at a time per person, so two at once cannot slip past the limit below
+  perform pg_advisory_xact_lock(hashtext('pushsub:' || auth.uid()::text));
 
   -- A phone that changes account is re-assigned to the new account: the endpoint is the phone itself.
   insert into push_subscriptions (user_id, endpoint, p256dh, auth, state, favorite_station_ids)
@@ -97,6 +103,15 @@ begin
         state = excluded.state,
         favorite_station_ids = excluded.favorite_station_ids,
         updated_at = now();
+
+  -- Five phones or browsers per person. A sixth replaces the one not seen for longest.
+  delete from push_subscriptions
+  where id in (
+    select id from push_subscriptions
+    where user_id = auth.uid() and endpoint <> p_endpoint
+    order by updated_at desc, created_at desc, id
+    offset 4
+  );
 end;
 $$;
 
@@ -211,41 +226,115 @@ begin
   end if;
 
   perform set_config('request.jwt.claims', json_build_object('sub', v_u1, 'role', 'authenticated')::text, true);
-  perform save_push_subscription('https://push.example.com/abc', 'p256dh-key', 'auth-key', 'Abuja FCT', array['s1','s2']);
+  perform save_push_subscription('https://fcm.googleapis.com/fcm/send/abc', 'p256dh-key', 'auth-key', 'Abuja FCT', array['s1','s2']);
   select count(*) into v_n from push_subscriptions where user_id = v_u1;
   insert into verify_results values ('a: a signed-in person registers a phone', v_n = 1, v_n::text);
 
-  perform save_push_subscription('https://push.example.com/abc', 'p256dh-key2', 'auth-key2', 'Lagos', array['s3']);
-  select * into r from push_subscriptions where endpoint = 'https://push.example.com/abc';
+  perform save_push_subscription('https://fcm.googleapis.com/fcm/send/abc', 'p256dh-key2', 'auth-key2', 'Lagos', array['s3']);
+  select * into r from push_subscriptions where endpoint = 'https://fcm.googleapis.com/fcm/send/abc';
   insert into verify_results values ('b: saving the same phone again updates it, never duplicates',
-    (select count(*) from push_subscriptions where endpoint = 'https://push.example.com/abc') = 1 and r.state = 'Lagos' and r.favorite_station_ids = array['s3'] and r.p256dh = 'p256dh-key2', coalesce(r.state, 'null'));
+    (select count(*) from push_subscriptions where endpoint = 'https://fcm.googleapis.com/fcm/send/abc') = 1 and r.state = 'Lagos' and r.favorite_station_ids = array['s3'] and r.p256dh = 'p256dh-key2', coalesce(r.state, 'null'));
 
   perform pg_temp.expect_error('c: a non-https address is refused',
-    $q$select save_push_subscription('http://push.example.com/x', 'k', 'a')$q$, 'Invalid subscription');
+    $q$select save_push_subscription('http://fcm.googleapis.com/fcm/send/x', 'k', 'a')$q$, 'Invalid subscription');
   perform pg_temp.expect_error('c2: missing keys are refused',
-    $q$select save_push_subscription('https://push.example.com/y', '', 'a')$q$, 'Invalid subscription');
+    $q$select save_push_subscription('https://fcm.googleapis.com/fcm/send/y', '', 'a')$q$, 'Invalid subscription');
   perform pg_temp.expect_error('c3: more than 100 favourites are refused',
-    format($q$select save_push_subscription('https://push.example.com/z', 'k', 'a', 'Lagos', %L::text[])$q$, (select array_agg('s' || g) from generate_series(1, 101) g)), 'Too many favourites');
+    format($q$select save_push_subscription('https://fcm.googleapis.com/fcm/send/z', 'k', 'a', 'Lagos', %L::text[])$q$, (select array_agg('s' || g) from generate_series(1, 101) g)), 'Too many favourites');
 
   -- another person cannot remove it
   perform set_config('request.jwt.claims', json_build_object('sub', v_u2, 'role', 'authenticated')::text, true);
-  perform remove_push_subscription('https://push.example.com/abc');
-  select count(*) into v_n from push_subscriptions where endpoint = 'https://push.example.com/abc';
+  perform remove_push_subscription('https://fcm.googleapis.com/fcm/send/abc');
+  select count(*) into v_n from push_subscriptions where endpoint = 'https://fcm.googleapis.com/fcm/send/abc';
   insert into verify_results values ('d: another person cannot remove it', v_n = 1, v_n::text);
 
   -- the owner can
   perform set_config('request.jwt.claims', json_build_object('sub', v_u1, 'role', 'authenticated')::text, true);
-  perform remove_push_subscription('https://push.example.com/abc');
-  select count(*) into v_n from push_subscriptions where endpoint = 'https://push.example.com/abc';
+  perform remove_push_subscription('https://fcm.googleapis.com/fcm/send/abc');
+  select count(*) into v_n from push_subscriptions where endpoint = 'https://fcm.googleapis.com/fcm/send/abc';
   insert into verify_results values ('e: the owner can remove it', v_n = 0, v_n::text);
 
   -- a phone that changes account moves to the new account
   perform set_config('request.jwt.claims', json_build_object('sub', v_u2, 'role', 'authenticated')::text, true);
-  perform save_push_subscription('https://push.example.com/abc', 'k', 'a', 'Lagos', '{}');
+  perform save_push_subscription('https://fcm.googleapis.com/fcm/send/abc', 'k', 'a', 'Lagos', '{}');
   perform set_config('request.jwt.claims', json_build_object('sub', v_u1, 'role', 'authenticated')::text, true);
-  perform save_push_subscription('https://push.example.com/abc', 'k', 'a', 'Abuja FCT', '{}');
-  select user_id into r from push_subscriptions where endpoint = 'https://push.example.com/abc';
+  perform save_push_subscription('https://fcm.googleapis.com/fcm/send/abc', 'k', 'a', 'Abuja FCT', '{}');
+  select user_id into r from push_subscriptions where endpoint = 'https://fcm.googleapis.com/fcm/send/abc';
   insert into verify_results values ('f: a phone that changes account moves to the new account', r.user_id = v_u1, coalesce(r.user_id::text, 'null'));
+
+  perform set_config('request.jwt.claims', '', true);
+end
+$$;
+
+-- ---- which addresses are accepted, and how many phones one person can keep ----
+do $$
+declare
+  v_u1 uuid;
+  v_u2 uuid;
+  v_n integer;
+  v_address text;
+  v_wrong text[] := '{}';
+  v_base constant text := 'https://fcm.googleapis.com/fcm/send/verify-';
+begin
+  select u.id into v_u1 from auth.users u where not exists (select 1 from push_subscriptions s where s.user_id = u.id) order by u.id limit 1;
+  select u.id into v_u2 from auth.users u where u.id <> v_u1 and not exists (select 1 from push_subscriptions s where s.user_id = u.id) order by u.id limit 1;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_u2, 'role', 'authenticated')::text, true);
+  perform save_push_subscription(v_base || 'other', 'k', 'a');
+  perform set_config('request.jwt.claims', json_build_object('sub', v_u1, 'role', 'authenticated')::text, true);
+
+  foreach v_address in array array[
+    'https://attacker.example/collect',
+    'https://fcm.googleapis.com.attacker.example/x',
+    'https://fcm.googleapis.com@attacker.example/x',
+    'https://attacker.example\@fcm.googleapis.com/x',
+    'https://fcm.googleapis.com:8443/x',
+    'https://169.254.169.254/latest/meta-data',
+    E'https://fcm.googleapis.com/x\nhttps://attacker.example/x']
+  loop
+    begin
+      perform save_push_subscription(v_address, 'k', 'a');
+      v_wrong := v_wrong || v_address;
+    exception when others then null;
+    end;
+  end loop;
+  insert into verify_results values ('c4: an address that is not a push service is refused', cardinality(v_wrong) = 0, cardinality(v_wrong) || ' accepted');
+  delete from push_subscriptions where user_id = v_u1;
+
+  v_wrong := '{}';
+  foreach v_address in array array[
+    'https://fcm.googleapis.com/fcm/send/verify:APA91b-_x',
+    'https://android.googleapis.com/gcm/send/verify',
+    'https://jmt17.google.com/fcm/send/verify',
+    'https://web.push.apple.com/verify',
+    'https://updates.push.services.mozilla.com/wpush/v2/verify',
+    'https://wns2-par02p.notify.windows.com/w/?token=BQYAAAB%2f9%3d']
+  loop
+    begin
+      perform save_push_subscription(v_address, 'k', 'a');
+    exception when others then v_wrong := v_wrong || v_address;
+    end;
+  end loop;
+  insert into verify_results values ('c5: the push services browsers use are accepted', cardinality(v_wrong) = 0, array_to_string(v_wrong, ' '));
+  delete from push_subscriptions where user_id = v_u1;
+
+  for i in 1..5 loop
+    perform save_push_subscription(v_base || i, 'k', 'a');
+    update push_subscriptions set updated_at = now() - make_interval(hours => 10 - i) where endpoint = v_base || i;
+  end loop;
+  perform save_push_subscription(v_base || '6', 'k', 'a');
+  select count(*) into v_n from push_subscriptions where user_id = v_u1;
+  insert into verify_results values ('p: a sixth phone replaces the one not seen for longest',
+    v_n = 5 and not exists (select 1 from push_subscriptions where endpoint = v_base || '1')
+    and exists (select 1 from push_subscriptions where endpoint = v_base || '6'), v_n || ' kept');
+
+  perform save_push_subscription(v_base || '3', 'k', 'a');
+  select count(*) into v_n from push_subscriptions where user_id = v_u1;
+  insert into verify_results values ('p2: saving a registered phone again removes nothing',
+    v_n = 5 and exists (select 1 from push_subscriptions where endpoint = v_base || '2'), v_n || ' kept');
+
+  insert into verify_results values ('p3: another person''s phone is untouched',
+    exists (select 1 from push_subscriptions where endpoint = v_base || 'other' and user_id = v_u2), '');
 
   perform set_config('request.jwt.claims', '', true);
 end

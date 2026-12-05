@@ -18,6 +18,18 @@ export const TEST_NOTIFICATION = {
   tag: 'cng-test',
 } as const;
 
+// The server sends a request to whatever address a phone saved, so only the push services browsers really use
+// are allowed. The database applies the same rule when saving (supabase/push-subscriptions.sql); a test keeps
+// both senders and the database identical (api files cannot import a shared helper).
+export const PUSH_ADDRESS_PATTERN = String.raw`^https://(fcm\.googleapis\.com|android\.googleapis\.com|jmt17\.google\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)/[A-Za-z0-9._~:/?=&%+-]+$`;
+const PUSH_ADDRESS = new RegExp(PUSH_ADDRESS_PATTERN);
+export function isPushServiceAddress(address: string): boolean {
+  return address.length <= 2000 && PUSH_ADDRESS.test(address);
+}
+
+/** A push service that does not answer is given up on, so one address cannot hold up everyone else's alert. */
+const SEND_TIMEOUT_MS = 10_000;
+
 const RATE_LIMIT = 5;
 const RATE_WINDOW_MS = 60_000;
 const hits = new Map<string, number[]>();
@@ -95,13 +107,13 @@ export default async function handler(req: any, res: any) {
       console.error('notify-test: could not read the phones');
       return send(res, 500, { error: 'Could not send the test alert.' });
     }
-    const devices = (rows || []) as Array<{ endpoint: string; p256dh: string; auth: string }>;
+    const devices = ((rows || []) as Array<{ endpoint: string; p256dh: string; auth: string }>).filter((d) => isPushServiceAddress(d.endpoint));
     if (devices.length === 0) return send(res, 200, { sent: 0, devices: 0, removed: 0 });
 
     webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
     const payload = JSON.stringify(TEST_NOTIFICATION);
     const outcomes = await Promise.allSettled(
-      devices.map((d) => webpush.sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, payload, { TTL: 300, urgency: 'high' })),
+      devices.map((d) => webpush.sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, payload, { TTL: 300, urgency: 'high', timeout: SEND_TIMEOUT_MS })),
     );
 
     let sent = 0;

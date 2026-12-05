@@ -111,7 +111,7 @@ describe('pickAudience', () => {
   const sub = (id: string, user: string, state: string | null, favorites: string[] = []) => ({
     id,
     user_id: user,
-    endpoint: `https://push.example/${id}`,
+    endpoint: `https://fcm.googleapis.com/fcm/send/${id}`,
     p256dh: 'p',
     auth: 'a',
     state,
@@ -176,9 +176,9 @@ beforeEach(() => {
   results.push_subscriptions = {
     select: {
       data: [
-        { id: 'a', user_id: 'u1', endpoint: 'https://push.example/a', p256dh: 'p', auth: 'a', state: 'Abuja FCT', favorite_station_ids: [] },
-        { id: 'b', user_id: 'u2', endpoint: 'https://push.example/b', p256dh: 'p', auth: 'a', state: 'Lagos', favorite_station_ids: [] },
-        { id: 'c', user_id: 'u3', endpoint: 'https://push.example/c', p256dh: 'p', auth: 'a', state: 'Lagos', favorite_station_ids: ['s1'] },
+        { id: 'a', user_id: 'u1', endpoint: 'https://fcm.googleapis.com/fcm/send/a', p256dh: 'p', auth: 'a', state: 'Abuja FCT', favorite_station_ids: [] },
+        { id: 'b', user_id: 'u2', endpoint: 'https://fcm.googleapis.com/fcm/send/b', p256dh: 'p', auth: 'a', state: 'Lagos', favorite_station_ids: [] },
+        { id: 'c', user_id: 'u3', endpoint: 'https://fcm.googleapis.com/fcm/send/c', p256dh: 'p', auth: 'a', state: 'Lagos', favorite_station_ids: ['s1'] },
       ],
       error: null,
     },
@@ -268,7 +268,7 @@ describe('notify-gas-post handler', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toMatchObject({ sent: 2 });
     const endpoints = sendNotification.mock.calls.map((c) => (c[0] as { endpoint: string }).endpoint).sort();
-    expect(endpoints).toEqual(['https://push.example/a', 'https://push.example/c']);
+    expect(endpoints).toEqual(['https://fcm.googleapis.com/fcm/send/a', 'https://fcm.googleapis.com/fcm/send/c']);
     const [, payload, options] = sendNotification.mock.calls[0];
     expect(JSON.parse(payload as string)).toEqual({
       title: 'Gas available at NNPC Kubwa',
@@ -278,6 +278,22 @@ describe('notify-gas-post handler', () => {
     });
     expect(options).toMatchObject({ TTL: 3600 });
     expect(setVapidDetails).toHaveBeenCalledWith('mailto:owner@example.com', 'pub', 'priv');
+  });
+
+  it('never contacts a saved address that is not a push service', async () => {
+    results.push_subscriptions.select.data.push({
+      id: 'z', user_id: 'u9', endpoint: 'https://attacker.example/collect', p256dh: 'p', auth: 'a', state: 'Abuja FCT', favorite_station_ids: [],
+    });
+    const res = makeRes();
+    await handler(post({ stationId: 's1' }), res);
+    expect(res.body).toMatchObject({ sent: 2 });
+    expect(sendNotification.mock.calls.map((c) => (c[0] as { endpoint: string }).endpoint)).not.toContain('https://attacker.example/collect');
+  });
+
+  it('gives up on a push service that does not answer within 10 seconds', async () => {
+    await handler(post({ stationId: 's1' }), makeRes());
+    for (const [, , options] of sendNotification.mock.calls) expect(options).toMatchObject({ timeout: 10_000 });
+    expect(sendNotification).toHaveBeenCalledTimes(2);
   });
 
   it('says "not available" for an out post', async () => {
