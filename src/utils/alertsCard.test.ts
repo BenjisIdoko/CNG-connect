@@ -126,3 +126,28 @@ describe('describeAlertsCard: alerts on', () => {
     expect(describeAlertsCard(facts({ homeState: 'Lagos' })).note).toBeUndefined();
   });
 });
+
+describe('describeAlertsCard: alerts follow the driver', () => {
+  const on = (over: Partial<AlertsCardFacts>) => describeAlertsCard(facts({ subscribed: true, permission: 'granted', ...over }));
+
+  it('names the state the driver is in when it is not their home state', () => {
+    expect(on({ alertState: 'Lagos', favoriteCount: 2 }).body).toBe('On for Lagos, where you are, and 2 favourite stations.');
+    expect(on({ alertState: 'Lagos', favoriteCount: 0 }).body).toBe('On for Lagos, where you are.');
+  });
+
+  it('says nothing about location at home, however the state is spelled', () => {
+    expect(on({ alertState: 'FCT Abuja', favoriteCount: 0 }).body).toBe('On for Abuja FCT.');
+  });
+
+  it('covers where they are with no home state, and still asks for one', () => {
+    const card = on({ homeState: '', alertState: 'Lagos', favoriteCount: 0 });
+    expect(card.body).toBe('On for Lagos, where you are.');
+    expect(card.note?.action?.action).toBe('choose_state');
+  });
+
+  it('promises alerts for where the driver is before they turn them on', () => {
+    for (const card of [describeAlertsCard(facts()), describeAlertsCard(facts({ isSignedIn: false }))]) {
+      expect(card.body).toBe('We tell you when gas arrives at your favourite stations and in the state you are in.');
+    }
+  });
+});

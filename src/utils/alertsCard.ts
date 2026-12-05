@@ -2,6 +2,8 @@
  * What the Alerts card on Profile shows. Every situation a phone can be in gets its own state with its own
  * words, so a driver is never left with a switch that does nothing and a toast that says why.
  */
+import { isSameState } from './proximityAlertEngine';
+
 export type IosVersion = { major: number; minor: number };
 
 export type AlertsDevice = {
@@ -24,6 +26,8 @@ export type AlertsCardFacts = {
   subscribed: boolean;
   /** The profile's home state, or '' when none is saved. */
   homeState: string;
+  /** The state alerts cover right now: where the driver is, or the home state. */
+  alertState?: string;
   favoriteCount: number;
 };
 
@@ -69,6 +73,8 @@ const BLOCKED_STEPS: Record<AlertsDevice['platform'], string[]> = {
   ],
 };
 
+const OFFER = 'We tell you when gas arrives at your favourite stations and in the state you are in.';
+
 const STATE_NOTE: AlertsCardModel['note'] = {
   text: 'Choose your home state so we know which stations to alert you about.',
   action: { label: 'Choose state', action: 'choose_state' },
@@ -79,7 +85,7 @@ export function describeAlertsCard(f: AlertsCardFacts): AlertsCardModel {
     return {
       kind: 'signed_out',
       title: 'Sign in to get gas alerts',
-      body: 'We tell you when gas arrives at your favourite stations and across your state.',
+      body: OFFER,
       primary: { label: 'Sign in', action: 'sign_in' },
     };
   }
@@ -127,9 +133,12 @@ export function describeAlertsCard(f: AlertsCardFacts): AlertsCardModel {
   const note = hasState ? undefined : STATE_NOTE;
   if (f.subscribed) {
     const favourites = plural(f.favoriteCount, 'favourite station', 'favourite stations');
+    const away = Boolean(f.alertState) && !isSameState(f.alertState, f.homeState);
+    const watched = away ? f.alertState : f.homeState.trim();
+    const place = away ? `${watched}, where you are` : watched;
     let body: string;
-    if (hasState && f.favoriteCount > 0) body = `On for ${f.homeState} and ${favourites}.`;
-    else if (hasState) body = `On for ${f.homeState}.`;
+    if (watched && f.favoriteCount > 0) body = `On for ${place}${away ? ',' : ''} and ${favourites}.`;
+    else if (watched) body = `On for ${place}.`;
     else if (f.favoriteCount > 0) body = `On for your ${favourites}.`;
     else body = 'Choose your home state or favourite a station, and alerts will start.';
     return {
@@ -138,14 +147,14 @@ export function describeAlertsCard(f: AlertsCardFacts): AlertsCardModel {
       body,
       primary: { label: 'Send me a test alert', action: 'test' },
       secondary: { label: 'Turn off', action: 'disable' },
-      // With favourites but no state, the body already says so; the note then asks for the state.
-      note: hasState || f.favoriteCount === 0 ? undefined : note,
+      // With nothing watched at all the body already asks; otherwise the note asks for a home state.
+      note: hasState || (f.favoriteCount === 0 && !watched) ? undefined : note,
     };
   }
   return {
     kind: 'off',
     title: 'Get gas alerts',
-    body: 'We tell you when gas arrives at your favourite stations and across your state.',
+    body: OFFER,
     primary: { label: 'Turn on gas alerts', action: 'enable' },
     note,
   };

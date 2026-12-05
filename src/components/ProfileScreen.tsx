@@ -32,6 +32,8 @@ interface ProfileScreenProps {
   onUploadAvatar?: (file: File) => Promise<{ url?: string; error?: string }>;
   onOpenRoiCalculator?: () => void;
   isSignedIn?: boolean;
+  /** The state alerts cover now: where the driver is, else their home state. */
+  alertState?: string;
   /** How many stations the driver has favourited; alerts cover them. */
   favoriteCount?: number;
   /** This phone is registered for alerts. */
@@ -55,6 +57,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onUploadAvatar,
   onOpenRoiCalculator,
   isSignedIn = false,
+  alertState,
   favoriteCount = 0,
   isPushSubscribed = false,
   isPushBusy = false,
@@ -73,6 +76,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     permission: readNotificationPermission(),
     subscribed: isPushSubscribed,
     homeState: user.state || '',
+    alertState,
     favoriteCount,
   });
   const handleAlertsAction = (action: AlertsCardAction) => {
@@ -408,7 +412,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <Row
             icon="location_on"
             label="Home state"
-            hint="Alerts follow this state"
+            hint="For alerts when location is off"
             right={
               <select id="profile-home-state" aria-label="Home state"
                 value={user.state ?? ''}

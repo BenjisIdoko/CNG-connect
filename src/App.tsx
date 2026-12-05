@@ -46,10 +46,10 @@ import {
   isStationStale,
   isStationOnCooldown,
   setStationCooldown,
-  getDistanceInKm,
   isSameState,
+  findArrivalStation,
 } from './utils/proximityAlertEngine';
-import { withDistancesFrom } from './utils/stationArea';
+import { alertState, withDistancesFrom } from './utils/stationArea';
 import {
   detectStatusTransition,
   checkShouldNotifyDriver,
@@ -82,7 +82,7 @@ import { takeDueFollowUp } from './utils/followUp';
 import { carryPhotos } from './utils/stationPhotos';
 import { readOAuthError } from './utils/googleSignIn';
 import { reportRejectionMessage } from './utils/reportRejection';
-import { isAtStation, stationsToPing, ARRIVAL_PROMPT_METERS, PRESENCE_TTL_MINUTES, type PingPosition } from './utils/geofencePresence';
+import { isAtStation, stationsToPing, PRESENCE_TTL_MINUTES, type PingPosition } from './utils/geofencePresence';
 import { reportProofProblem } from './utils/reportProof';
 import { useBackLayer } from './utils/backLayer';
 import { Icon } from './components/common/Icon';
@@ -217,6 +217,9 @@ export const App: React.FC = () => {
 
   // Data Store connected to Supabase API Service (with offline fallback)
   const [stations, setStations] = useState<GasStation[]>(INITIAL_STATIONS);
+  // The position watcher outlives renders; it reads the newest list from here.
+  const stationsRef = useRef(stations);
+  stationsRef.current = stations;
   const [selectedStation, setSelectedStation] = useState<GasStation>(INITIAL_STATIONS[0]);
   const [posts, setPosts] = useState<CommunityPost[]>(INITIAL_POSTS);
 
@@ -267,6 +270,25 @@ export const App: React.FC = () => {
   // local setter, since the profile now lives in Supabase.
   const userProfile = driverProfile;
 
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(() => {
+    try {
+      const saved = localStorage.getItem('gasfinder_user_coords');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  // This visit's fix only. userCoords may be last visit's, from another city, so the
+  // default station list follows this one and uses the home state until it arrives.
+  const [liveCoords, setLiveCoords] = useState<{ lat: number; lng: number } | null>(null);
+
+  // The state push and in-app alerts cover: where the driver last was, else their home state.
+  const alertArea = useMemo(
+    () => alertState(stations, gpsStatus === 'denied' ? null : userCoords, userProfile.state),
+    [stations, userCoords, gpsStatus, userProfile.state],
+  );
+
   // Push notification permission state & toggle handler
   const [isPushGranted, setIsPushGranted] = useState<boolean>(() => {
     return typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted';
@@ -287,19 +309,19 @@ export const App: React.FC = () => {
     setIsPushBusy(true);
     const result = await subscribeThisDevice({
       client: supabase as unknown as RpcClient,
-      state: userProfile.state,
+      state: alertArea,
       favorites: favoriteStationIds,
     });
     setIsPushBusy(false);
     if (result.ok) {
       setIsPushSubscribed(true);
       setIsPushGranted(true);
-      showToast('Alerts on for your state and favourites.', 'bell');
+      showToast('Alerts on for your area and favourites.', 'bell');
       return true;
     }
     showToast(result.error, 'warn');
     return false;
-  }, [isAuthenticated, userProfile.state, favoriteStationIds]);
+  }, [isAuthenticated, alertArea, favoriteStationIds]);
 
   // Switching off: remove this phone from the database and the push service.
   const disablePushAlerts = useCallback(async () => {
@@ -344,30 +366,17 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Keep the saved state and favourites in step with the app, and move a registered phone to whoever is
+  // Keep the alert area and favourites in step with the app, and move a registered phone to whoever is
   // signed in. Waits a moment so a few quick taps send one update.
   useEffect(() => {
     if (!isAuthenticated || !isPushSubscribed) return;
     const timer = setTimeout(() => {
       void getSupabase().then((supabase) => {
-        if (supabase) void syncThisDevice({ client: supabase as unknown as RpcClient, state: userProfile.state, favorites: favoriteStationIds });
+        if (supabase) void syncThisDevice({ client: supabase as unknown as RpcClient, state: alertArea, favorites: favoriteStationIds });
       });
     }, 1500);
     return () => clearTimeout(timer);
-  }, [isAuthenticated, isPushSubscribed, userProfile.state, favoriteStationIds]);
-
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(() => {
-    try {
-      const saved = localStorage.getItem('gasfinder_user_coords');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
-
-  // This visit's fix only. userCoords may be last visit's, from another city, so the
-  // default station list follows this one and uses the home state until it arrives.
-  const [liveCoords, setLiveCoords] = useState<{ lat: number; lng: number } | null>(null);
+  }, [isAuthenticated, isPushSubscribed, alertArea, favoriteStationIds]);
 
   // The list as the Map and Community show it: distances measured from the driver, also
   // after a refresh has replaced it with the stored values.
@@ -398,7 +407,7 @@ export const App: React.FC = () => {
       if (prevStatus && prevStatus !== st.status) {
         const transition = detectStatusTransition(prevStatus, st.status);
         if (transition) {
-          const evalResult = checkShouldNotifyDriver(st, userProfile, userCoords, favoriteStationIds);
+          const evalResult = checkShouldNotifyDriver(st, { ...userProfile, state: alertArea }, userCoords, favoriteStationIds);
           if (evalResult.notify) {
             sendStationPushAlert(st, transition, evalResult.distanceKm);
             if (transition === 'recovered') {
@@ -413,7 +422,7 @@ export const App: React.FC = () => {
     });
     setStations(newStations);
     flashStations(changed);
-  }, [userProfile, userCoords, favoriteStationIds, flashStations]);
+  }, [userProfile, alertArea, userCoords, favoriteStationIds, flashStations]);
 
   // Load backend data from API Service on mount
   const [liveStationsSettled, setLiveStationsSettled] = useState(false);
@@ -590,21 +599,11 @@ export const App: React.FC = () => {
         });
       });
 
-      // Find nearby station in user's state requiring status update
+      // At a station nobody has reported lately? Ask, whatever state it is in. Only a signed-in driver can report.
       const userKey = userProfile.email || userProfile.phone || 'default_driver';
-      const nearbyStaleStation = stations.find((st) => {
-        if (!isSameState(st.state, userProfile.state)) return false;
-        if (st.lat == null || st.lng == null) return false;
-
-        const distKm = getDistanceInKm(latitude, longitude, st.lat, st.lng);
-        // "Arrived" means at the station or in its queue (300 m), tighter than the 1 km reporting distance.
-        if (distKm * 1000 > ARRIVAL_PROMPT_METERS) return false;
-
-        if (!isStationStale(st.lastUpdated, 30)) return false;
-        if (isStationOnCooldown(userKey, st.id, 2)) return false;
-
-        return true;
-      });
+      const nearbyStaleStation = isAuthenticated
+        ? findArrivalStation(stationsRef.current, latitude, longitude, (id) => isStationOnCooldown(userKey, id, 2))
+        : undefined;
 
       if (nearbyStaleStation && (!proximityAlertStation || proximityAlertStation.id !== nearbyStaleStation.id)) {
         setProximityVariant('arrival');
@@ -647,7 +646,7 @@ export const App: React.FC = () => {
     return () => {
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [userProfile, proximityAlertStation]);
+  }, [userProfile, isAuthenticated, proximityAlertStation]);
 
   // Kits directory data is a large JSON chunk; fetch it the first time the tab opens.
   const [conversionCenters, setConversionCenters] = useState<ConversionCenter[] | null>(null);
@@ -725,7 +724,7 @@ export const App: React.FC = () => {
 
   const handleSimulateProximityNudge = (requestedStation?: GasStation) => {
     const userKey = userProfile.email || userProfile.phone || 'default_driver';
-    const userStateStations = stations.filter((st) => isSameState(st.state, userProfile.state));
+    const userStateStations = stations.filter((st) => isSameState(st.state, alertArea));
     const candidate =
       requestedStation ||
       userStateStations.find((st) => isStationStale(st.lastUpdated, 30) && !isStationOnCooldown(userKey, st.id, 2)) ||
@@ -1246,6 +1245,7 @@ export const App: React.FC = () => {
               onUploadAvatar={isAuthenticated ? uploadAvatar : undefined}
               onOpenRoiCalculator={() => setIsRoiModalOpen(true)}
               isSignedIn={isAuthenticated}
+              alertState={alertArea}
               favoriteCount={favoriteStationIds.length}
               isPushSubscribed={isPushSubscribed}
               isPushBusy={isPushBusy}

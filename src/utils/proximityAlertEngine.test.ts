@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  findArrivalStation,
   isStationStale,
   getDistanceInKm,
   isSameState,
@@ -49,5 +50,25 @@ describe('Proximity Alert Engine', () => {
     it('should match "Rivers" with "Rivers State (PH)"', () => {
       expect(isSameState('Rivers', 'Rivers State (PH)')).toBe(true);
     });
+  });
+});
+
+describe('findArrivalStation (the "you are near this station" prompt)', () => {
+  const at = (id: string, state: string, lat: number, lng: number, lastUpdated = '') => ({ id, state, lat, lng, lastUpdated });
+  const lagos = at('lagos', 'Lagos', 6.6018, 3.3515);
+  const never = () => false;
+
+  it('asks about the station the driver is at, in any state', () => {
+    expect(findArrivalStation([at('abuja', 'Abuja FCT', 9.0765, 7.4853), lagos], 6.6, 3.351, never)?.id).toBe('lagos');
+  });
+
+  it('stays quiet beyond 300 m', () => {
+    expect(findArrivalStation([lagos], 6.6058, 3.3515, never)).toBeUndefined();
+  });
+
+  it('stays quiet about a station reported in the last 30 minutes, or already asked about', () => {
+    const fresh = at('fresh', 'Lagos', 6.6018, 3.3515, new Date().toISOString());
+    expect(findArrivalStation([fresh], 6.6018, 3.3515, never)).toBeUndefined();
+    expect(findArrivalStation([lagos], 6.6018, 3.3515, (id) => id === 'lagos')).toBeUndefined();
   });
 });

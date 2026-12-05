@@ -71,10 +71,32 @@ export function getDistanceInKm(lat1: number, lon1: number, lat2: number, lon2: 
   return R * c;
 }
 
+import { ARRIVAL_PROMPT_METERS } from './geofencePresence';
 import { normalizeStateName } from './permissionManager';
 import { isIsoTimestamp, minutesSince } from './timeUtils';
 
 export { normalizeStateName };
+
+/**
+ * The station to ask "is there gas?" about: the driver is at it or in its queue, nobody has reported it
+ * lately and they were not just asked. Which state it is in does not matter, they are standing there.
+ */
+export function findArrivalStation<T extends { id: string; lat?: number; lng?: number; lastUpdated?: string }>(
+  stations: T[],
+  lat: number,
+  lng: number,
+  isCoolingDown: (stationId: string) => boolean,
+): T | undefined {
+  return stations.find(
+    (st) =>
+      st.lat != null &&
+      st.lng != null &&
+      // "Arrived" is tighter than the 1 km reporting distance.
+      getDistanceInKm(lat, lng, st.lat, st.lng) * 1000 <= ARRIVAL_PROMPT_METERS &&
+      isStationStale(st.lastUpdated, 30) &&
+      !isCoolingDown(st.id),
+  );
+}
 
 export function isSameState(stState?: string, uState?: string): boolean {
   if (!stState || !uState) return false;

@@ -13,6 +13,31 @@ interface Placed {
   lng?: number;
 }
 
+/** The pinned stations near enough to mean something, closest first. */
+function closestFirst<T extends Placed>(stations: T[], position: { lat: number; lng: number }): { st: T; km: number }[] {
+  return stations
+    .filter((st) => st.lat != null && st.lng != null)
+    .map((st) => ({ st, km: getDistanceInKm(position.lat, position.lng, st.lat!, st.lng!) }))
+    .filter((entry) => entry.km <= AREA_MAX_KM)
+    .sort((a, b) => a.km - b.km);
+}
+
+/**
+ * The state alerts cover. It is where the driver last was, unless that is still within reach of a
+ * home state station (so driving over a border and back does not flip it), or nothing is around them.
+ */
+export function alertState(
+  stations: Placed[],
+  position: { lat: number; lng: number } | null | undefined,
+  homeState: string | undefined,
+): string | undefined {
+  const home = homeState || undefined;
+  if (!position) return home;
+  const around = closestFirst(stations, position).filter((entry) => entry.km <= AREA_RADIUS_KM);
+  if (around.length === 0 || around.some((entry) => isSameState(entry.st.state, home))) return home;
+  return around[0].st.state;
+}
+
 /**
  * The stations a driver should see before they search or pick a city: the ones around where
  * they are now, whatever state that is; without a position, the ones in their home state.
@@ -23,11 +48,7 @@ export function areaStations<T extends Placed>(
   homeState: string | undefined,
 ): T[] {
   if (position) {
-    const byDistance = stations
-      .filter((st) => st.lat != null && st.lng != null)
-      .map((st) => ({ st, km: getDistanceInKm(position.lat, position.lng, st.lat!, st.lng!) }))
-      .filter((entry) => entry.km <= AREA_MAX_KM)
-      .sort((a, b) => a.km - b.km);
+    const byDistance = closestFirst(stations, position);
     const around = byDistance.filter((entry) => entry.km <= AREA_RADIUS_KM);
     const shown = around.length > 0 ? around : byDistance.slice(0, AREA_FALLBACK_COUNT);
     if (shown.length > 0) return shown.map((entry) => entry.st);

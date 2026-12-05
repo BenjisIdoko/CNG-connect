@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AREA_FALLBACK_COUNT, areaStations, withDistancesFrom } from './stationArea';
+import { AREA_FALLBACK_COUNT, alertState, areaStations, withDistancesFrom } from './stationArea';
 
 const st = (id: string, state: string, lat?: number, lng?: number) => ({ id, state, lat, lng });
 
@@ -67,5 +67,27 @@ describe('withDistancesFrom', () => {
 
   it('leaves the list alone when there is no position', () => {
     expect(withDistancesFrom(loaded, null)).toBe(loaded);
+  });
+});
+
+describe('alertState (which state push and in-app alerts cover)', () => {
+  it('follows a driver who has travelled to another state', () => {
+    expect(alertState(all, inIkeja, 'Abuja FCT')).toBe('Lagos');
+  });
+
+  it('stays on the home state while any home station is still around, so a border crossing does not flip it', () => {
+    // Standing at Mararaba, whose closest station is in Nasarawa.
+    expect(alertState(all, { lat: 9.033, lng: 7.593 }, 'Abuja FCT')).toBe('Abuja FCT');
+  });
+
+  it('uses the home state with no position, with no station around, and from abroad', () => {
+    expect(alertState(all, null, 'Lagos')).toBe('Lagos');
+    expect(alertState(all, { lat: 9.8965, lng: 8.8583 }, 'Lagos')).toBe('Lagos');
+    expect(alertState(all, { lat: 51.5, lng: -0.12 }, 'Lagos')).toBe('Lagos');
+    expect(alertState(all, null, '')).toBeUndefined();
+  });
+
+  it('covers where they are when no home state was ever chosen', () => {
+    expect(alertState(all, inIkeja, undefined)).toBe('Lagos');
   });
 });
