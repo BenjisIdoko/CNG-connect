@@ -22,8 +22,8 @@ describe('apiService.fetchStationPhotos', () => {
     );
     const photos = await apiService.fetchStationPhotos('photo-station-a');
     expect(photos).toEqual({ reports: { r1: 'data:one' }, media: { m1: 'data:two' } });
-    expect(restSelect).toHaveBeenCalledWith('station_reports', 'select=id,photo&station_id=eq.photo-station-a&photo=not.is.null');
-    expect(restSelect).toHaveBeenCalledWith('station_media', 'select=id,media_url&station_id=eq.photo-station-a&report_id=is.null&media_url=not.is.null');
+    expect(restSelect).toHaveBeenCalledWith('station_reports', expect.stringMatching(/^select=id,photo&station_id=eq\.photo-station-a&photo=not\.is\.null&created_at=gte\./));
+    expect(restSelect).toHaveBeenCalledWith('station_media', expect.stringMatching(/^select=id,media_url&station_id=eq\.photo-station-a&report_id=is\.null&media_url=not\.is\.null&created_at=gte\./));
   });
 
   it('asks only once for the same station within a few minutes', async () => {

@@ -43,18 +43,37 @@ export const MEDIA_LIST_COLUMNS = [
 export const reportListQuery = `select=${REPORT_LIST_COLUMNS.join(',')}&order=created_at.desc`;
 export const mediaListQuery = `select=${MEDIA_LIST_COLUMNS.join(',')}`;
 
-/** The two reads a station page makes when it opens: only this station's pictures. */
-export function stationPhotoQueries(stationId: string): { reports: string; media: string } {
+/**
+ * A report is live status for 45 minutes; a picture of a queue from weeks ago tells a driver nothing about now,
+ * but costs data every time someone opens the station. Pictures older than this are not loaded or shown. The
+ * reports themselves, and the stored pictures, are kept.
+ */
+export const PHOTO_MAX_AGE_DAYS = 7;
+
+const photoCutoff = (now: number) => now - PHOTO_MAX_AGE_DAYS * 86_400_000;
+
+/** The two reads a station page makes when it opens: only this station's recent pictures. */
+export function stationPhotoQueries(stationId: string, now: number = Date.now()): { reports: string; media: string } {
   const id = encodeURIComponent(stationId);
+  const since = `created_at=gte.${encodeURIComponent(new Date(photoCutoff(now)).toISOString())}`;
   return {
-    reports: `select=id,photo&station_id=eq.${id}&photo=not.is.null`,
+    reports: `select=id,photo&station_id=eq.${id}&photo=not.is.null&${since}`,
     // A report's photo is stored a second time as its media item; only media with no report is fetched.
-    media: `select=id,media_url&station_id=eq.${id}&report_id=is.null&media_url=not.is.null`,
+    media: `select=id,media_url&station_id=eq.${id}&report_id=is.null&media_url=not.is.null&${since}`,
   };
 }
 
-/** The picture for a report: the one it already carries (made on this phone), else the one fetched for the page. */
-export function resolveReportPhoto(report: { id: string; photo?: string }, fetched: Record<string, string>): string | undefined {
+/**
+ * The picture for a report: the one it already carries (made on this phone), else the one fetched for the page.
+ * Nothing for a report older than PHOTO_MAX_AGE_DAYS; a report whose time is not known keeps its picture.
+ */
+export function resolveReportPhoto(
+  report: { id: string; photo?: string; timestamp?: string },
+  fetched: Record<string, string>,
+  now: number = Date.now(),
+): string | undefined {
+  const madeAt = report.timestamp ? Date.parse(report.timestamp) : Number.NaN;
+  if (madeAt < photoCutoff(now)) return undefined;
   return report.photo || fetched[report.id] || undefined;
 }
 
